@@ -292,9 +292,7 @@ export const api = {
   async getMessages() {
     const res = await request('/api/contact.php');
     if (res.success && Array.isArray(res.data)) return res.data;
-    return getLocalData('messages', [
-      { id: 1, name: 'Siddharth Varma', email: 'siddharth@example.com', phone: '+91 98765 43210', subject: 'Inquiry regarding startup mentorship', message: 'Hello team, we are working on an AI accessibility tool for visually impaired students. How can we apply for incubation support at E-Cell DAV?', is_read: 0, replied: 0, created_at: new Date().toISOString() }
-    ]);
+    return [];
   },
 
   async updateMessageStatus(id, data) {
@@ -321,10 +319,7 @@ export const api = {
     const query = new URLSearchParams(filters).toString();
     const res = await request(`/api/registrations.php?${query}`);
     if (res.success && Array.isArray(res.data)) return res.data;
-    return getLocalData('registrations', [
-      { id: 1, reg_code: 'ECELL-2026-00124', event_id: 1, event_title: 'Innovate-X: Annual Startup Pitch Challenge', full_name: 'Priya Verma', email: 'priya.v@dav.edu', phone: '+91 9876500001', college: 'DAV College Jalandhar', course: 'B.Com Hons', semester_year: '3rd Year', student_id: 'DAV-2024-88', status: 'confirmed', registered_at: '2026-09-28 14:30:00' },
-      { id: 2, reg_code: 'ECELL-2026-00125', event_id: 2, event_title: 'Zero to One: 2-Day Founder Workshop', full_name: 'Rahul Sharma', email: 'rahul.s@dav.edu', phone: '+91 9876500002', college: 'DAV College Jalandhar', course: 'BCA', semester_year: '2nd Year', student_id: 'DAV-2025-12', status: 'confirmed', registered_at: '2026-09-28 16:15:00' }
-    ]);
+    return [];
   },
 
   async updateRegistrationStatus(id, status) {
@@ -386,11 +381,7 @@ export const api = {
     const query = new URLSearchParams(filters).toString();
     const res = await request(`/api/member_applications.php?${query}`);
     if (res.success && Array.isArray(res.data)) return res.data;
-    return getLocalData('member_applications', [
-      { id: 101, app_code: 'ECELL-JOIN-2026-00101', full_name: 'Arnav Singhania', email: 'arnav.s@dav.edu', phone: '+91 98765 11001', college: 'DAV College Jalandhar', course: 'BCA', semester_year: '1st Year', student_id: 'DAV-2026-BCA04', department_interest: 'Technical & Web', why_join: 'Passionate about full-stack web development and want to build digital systems for campus entrepreneurship summits.', past_experience: 'Built 2 React web apps and a discord bot for college freshers.', linkedin_url: 'https://linkedin.com/in/arnav', status: 'shortlisted', applied_at: '2026-09-28 11:20:00' },
-      { id: 102, app_code: 'ECELL-JOIN-2026-00102', full_name: 'Mehakpreet Kaur', email: 'mehak.k@dav.edu', phone: '+91 98765 11002', college: 'DAV College Jalandhar', course: 'B.Com Hons', semester_year: '2nd Year', student_id: 'DAV-2025-COM19', department_interest: 'Marketing & PR', why_join: 'Eager to lead sponsorship outreach, corporate partnerships, and digital campaigns across colleges.', past_experience: 'Managed PR and social media handle for school fest with 2k attendees.', linkedin_url: 'https://linkedin.com/in/mehak', status: 'interview_scheduled', applied_at: '2026-09-28 14:45:00' },
-      { id: 103, app_code: 'ECELL-JOIN-2026-00103', full_name: 'Taranveer Singh', email: 'taran.s@dav.edu', phone: '+91 98765 11003', college: 'DAV College Jalandhar', course: 'BBA', semester_year: '1st Year', student_id: 'DAV-2026-BBA11', department_interest: 'Events & Logistics', why_join: 'Looking to develop on-ground execution leadership, stage handling, and speaker hospitality skills.', past_experience: 'Volunteered in inter-college sports meet and debate championship.', linkedin_url: '', status: 'pending', applied_at: '2026-09-29 09:15:00' }
-    ]);
+    return [];
   },
 
   async updateMemberApplicationStatus(id, status, notes = null) {
@@ -409,21 +400,15 @@ export const api = {
   async getDashboardSummary() {
     const res = await request('/api/dashboard.php');
     if (res.success && res.data) return res.data;
-    const events = getLocalData('events', defaultEvents);
-    const regs = getLocalData('registrations', []);
-    const team = getLocalData('team', defaultTeam);
-    const msgs = getLocalData('messages', []);
-    const gallery = getLocalData('gallery', defaultGallery);
-
     return {
-      total_events: events.length,
-      upcoming_events: events.filter(e => e.status === 'upcoming').length,
-      total_registrations: regs.length,
-      total_members: team.length,
-      total_gallery: gallery.length,
-      unread_messages: msgs.filter(m => !m.is_read).length,
-      recent_registrations: regs.slice(0, 5),
-      recent_messages: msgs.slice(0, 5)
+      total_events: 0,
+      upcoming_events: 0,
+      total_registrations: 0,
+      total_members: 0,
+      total_gallery: 0,
+      unread_messages: 0,
+      recent_registrations: [],
+      recent_messages: []
     };
   },
 

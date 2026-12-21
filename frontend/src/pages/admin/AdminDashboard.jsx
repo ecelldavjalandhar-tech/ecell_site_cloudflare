@@ -695,28 +695,28 @@ export default function AdminDashboard() {
               <div className="ui-card p-6 bg-white border border-slate-200 space-y-2">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Join Applications</span>
                 <div className="text-3xl font-display font-black text-blue-600">
-                  {applications.length || 3}
+                  {applications.length}
                 </div>
               </div>
 
               <div className="ui-card p-6 bg-white border border-slate-200 space-y-2">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Upcoming Events</span>
                 <div className="text-3xl font-display font-black text-slate-900">
-                  {events.filter(e => e.status === 'upcoming').length || 5}
+                  {events.filter(e => e.status === 'upcoming').length}
                 </div>
               </div>
 
               <div className="ui-card p-6 bg-white border border-slate-200 space-y-2">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Event Registrations</span>
                 <div className="text-3xl font-display font-black text-emerald-600">
-                  {registrations.length || 248}
+                  {registrations.length}
                 </div>
               </div>
 
               <div className="ui-card p-6 bg-white border border-slate-200 space-y-2">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Inquiries</span>
                 <div className="text-3xl font-display font-black text-slate-900">
-                  {messages.length || 1}
+                  {messages.length}
                 </div>
               </div>
             </div>
@@ -842,36 +842,77 @@ export default function AdminDashboard() {
               </div>
 
               {/* Registration Activity Chart Box (5 cols) */}
-              <div className="lg:col-span-5 ui-card p-6 bg-white border border-slate-200 space-y-4 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-display font-bold text-sm text-slate-900 uppercase">Registration Activity</h3>
-                    <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
-                      <TrendingUp className="w-3.5 h-3.5" /> +24% this week
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-1">Live delegate signups across campus chapters</p>
-                </div>
+              {(() => {
+                const today = new Date();
+                const dayBuckets = Array.from({ length: 7 }, (_, i) => {
+                  const d = new Date(today);
+                  d.setDate(today.getDate() - (6 - i));
+                  const key = d.toISOString().slice(0, 10);
+                  const label = d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 3);
+                  return { key, label, count: 0 };
+                });
+                const bucketMap = Object.fromEntries(dayBuckets.map(b => [b.key, b]));
+                const prevStart = new Date(today);
+                prevStart.setDate(today.getDate() - 13);
+                const currStart = new Date(today);
+                currStart.setDate(today.getDate() - 6);
+                const prevKey = prevStart.toISOString().slice(0, 10);
+                const currKey = currStart.toISOString().slice(0, 10);
+                let prevWeek = 0;
+                let thisWeek = 0;
 
-                <div className="h-32 flex items-end justify-between gap-2 pt-4 px-2">
-                  {[35, 45, 60, 50, 80, 70, 95].map((val, idx) => (
-                    <div key={idx} className="flex-1 flex flex-col items-center gap-1">
-                      <div
-                        className="w-full bg-blue-100 hover:bg-blue-600 rounded-t-lg transition-all"
-                        style={{ height: `${val}%` }}
-                      />
-                      <span className="text-[9px] text-slate-400 font-mono">D{idx + 1}</span>
+                for (const reg of registrations) {
+                  const raw = String(reg.registered_at || '').trim();
+                  if (!raw) continue;
+                  const dateKey = raw.slice(0, 10);
+                  if (bucketMap[dateKey]) {
+                    bucketMap[dateKey].count += 1;
+                  }
+                  if (dateKey >= currKey) thisWeek += 1;
+                  else if (dateKey >= prevKey) prevWeek += 1;
+                }
+
+                const maxCount = Math.max(1, ...dayBuckets.map(b => b.count));
+                const trendText = prevWeek > 0
+                  ? `${thisWeek >= prevWeek ? '+' : ''}${Math.round(((thisWeek - prevWeek) / prevWeek) * 100)}% this week`
+                  : `${thisWeek} this week`;
+
+                return (
+                  <div className="lg:col-span-5 ui-card p-6 bg-white border border-slate-200 space-y-4 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-display font-bold text-sm text-slate-900 uppercase">Registration Activity</h3>
+                        <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                          <TrendingUp className="w-3.5 h-3.5" /> {trendText}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-1">Live delegate signups across campus chapters</p>
                     </div>
-                  ))}
-                </div>
 
-                <button
-                  onClick={() => setActiveTab('registrations')}
-                  className="w-full py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold uppercase tracking-wider text-center"
-                >
-                  Manage All Registrations
-                </button>
-              </div>
+                    <div className="h-32 flex items-end justify-between gap-2 pt-4 px-2">
+                      {dayBuckets.map((bucket) => {
+                        const pct = bucket.count > 0 ? Math.max(10, Math.round((bucket.count / maxCount) * 100)) : 4;
+                        return (
+                          <div key={bucket.key} className="flex-1 flex flex-col items-center gap-1" title={`${bucket.key}: ${bucket.count} registration(s)`}>
+                            <div
+                              className="w-full bg-blue-100 hover:bg-blue-600 rounded-t-lg transition-all"
+                              style={{ height: `${pct}%` }}
+                            />
+                            <span className="text-[9px] text-slate-400 font-mono">{bucket.label}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      onClick={() => setActiveTab('registrations')}
+                      className="w-full py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold uppercase tracking-wider text-center"
+                    >
+                      Manage All Registrations
+                    </button>
+                  </div>
+                );
+              })()}
 
             </div>
 
