@@ -28,7 +28,7 @@ export default function AdminLogin() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-16 bg-background">
+    <div className="admin-login-page min-h-screen flex items-center justify-center px-4 py-16 bg-background">
       <div className="max-w-md w-full space-y-6">
 
         {/* Back Link */}
@@ -41,7 +41,7 @@ export default function AdminLogin() {
         </Link>
 
         {/* Login Box */}
-        <div className="rounded-3xl p-8 sm:p-10 bg-slate-900/95 border border-slate-700/80 shadow-2xl space-y-6 backdrop-blur-xl">
+        <div className="admin-login-card rounded-3xl p-8 sm:p-10 bg-slate-900/95 border border-slate-700/80 shadow-2xl space-y-6 backdrop-blur-xl">
 
           <div className="text-center space-y-3">
             <img

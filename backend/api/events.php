@@ -38,7 +38,8 @@ if ($method === 'GET') {
     try {
         if ($id || $slug) {
             $sql = "SELECT e.*, 
-                    (SELECT COUNT(*) FROM event_registrations WHERE event_id = e.id) as registrations_count 
+                    (SELECT COALESCE(SUM(CASE WHEN e.participation_type = 'team' AND r.team_size IS NOT NULL THEN r.team_size ELSE 1 END), 0)
+                     FROM event_registrations r WHERE r.event_id = e.id) as registrations_count
                     FROM events e WHERE ";
             $params = [];
             if ($id) {
@@ -60,13 +61,17 @@ if ($method === 'GET') {
             $event['learn_points'] = json_decode($event['learn_points'] ?? '[]', true) ?: [];
             $event['schedule'] = json_decode($event['schedule'] ?? '[]', true) ?: [];
             $event['speakers'] = json_decode($event['speakers'] ?? '[]', true) ?: [];
+            $event['available_seats'] = intval($event['max_seats']) > 0
+                ? max(0, intval($event['max_seats']) - intval($event['registrations_count']))
+                : null;
 
             sendJsonResponse(true, 'Event details retrieved', $event);
         }
 
         // List query
         $sql = "SELECT e.*, 
-                (SELECT COUNT(*) FROM event_registrations WHERE event_id = e.id) as registrations_count 
+                (SELECT COALESCE(SUM(CASE WHEN e.participation_type = 'team' AND r.team_size IS NOT NULL THEN r.team_size ELSE 1 END), 0)
+                 FROM event_registrations r WHERE r.event_id = e.id) as registrations_count
                 FROM events e WHERE 1=1 ";
         $params = [];
 
@@ -95,6 +100,9 @@ if ($method === 'GET') {
             $ev['learn_points'] = json_decode($ev['learn_points'] ?? '[]', true) ?: [];
             $ev['schedule'] = json_decode($ev['schedule'] ?? '[]', true) ?: [];
             $ev['speakers'] = json_decode($ev['speakers'] ?? '[]', true) ?: [];
+            $ev['available_seats'] = intval($ev['max_seats']) > 0
+                ? max(0, intval($ev['max_seats']) - intval($ev['registrations_count']))
+                : null;
         }
 
         sendJsonResponse(true, 'Events retrieved successfully', $events);
@@ -132,6 +140,12 @@ if ($method === 'POST') {
     $status = $input['status'] ?? 'upcoming';
     $registration_mode = $input['registration_mode'] ?? 'internal';
     $external_reg_url = $input['external_reg_url'] ?? null;
+    $participation_type = ($input['participation_type'] ?? 'individual') === 'team' ? 'team' : 'individual';
+    $team_min_size = max(1, intval($input['team_min_size'] ?? 1));
+    $team_max_size = max($team_min_size, intval($input['team_max_size'] ?? $team_min_size));
+    $is_paid = !empty($input['is_paid']) ? 1 : 0;
+    $fee_amount = max(0, floatval($input['fee_amount'] ?? 0));
+    $payment_qr_url = trim($input['payment_qr_url'] ?? '');
     $is_featured = !empty($input['is_featured']) ? 1 : 0;
 
     if (!$pdo) {
@@ -140,8 +154,8 @@ if ($method === 'POST') {
 
     try {
         $stmt = $pdo->prepare("INSERT INTO events 
-            (slug, title, category, poster_url, event_date, event_time, venue, short_description, about_details, learn_points, eligibility, rules, schedule, speakers, organizers, reg_deadline, max_seats, status, registration_mode, external_reg_url, is_featured) 
-            VALUES (:slug, :title, :category, :poster_url, :event_date, :event_time, :venue, :short_description, :about_details, :learn_points, :eligibility, :rules, :schedule, :speakers, :organizers, :reg_deadline, :max_seats, :status, :registration_mode, :external_reg_url, :is_featured)");
+            (slug, title, category, poster_url, event_date, event_time, venue, short_description, about_details, learn_points, eligibility, rules, schedule, speakers, organizers, reg_deadline, max_seats, status, registration_mode, external_reg_url, participation_type, team_min_size, team_max_size, is_paid, fee_amount, payment_qr_url, is_featured)
+            VALUES (:slug, :title, :category, :poster_url, :event_date, :event_time, :venue, :short_description, :about_details, :learn_points, :eligibility, :rules, :schedule, :speakers, :organizers, :reg_deadline, :max_seats, :status, :registration_mode, :external_reg_url, :participation_type, :team_min_size, :team_max_size, :is_paid, :fee_amount, :payment_qr_url, :is_featured)");
 
         $stmt->execute([
             ':slug' => $slug,
@@ -164,6 +178,12 @@ if ($method === 'POST') {
             ':status' => $status,
             ':registration_mode' => $registration_mode,
             ':external_reg_url' => $external_reg_url,
+            ':participation_type' => $participation_type,
+            ':team_min_size' => $participation_type === 'team' ? $team_min_size : 1,
+            ':team_max_size' => $participation_type === 'team' ? $team_max_size : 1,
+            ':is_paid' => $is_paid,
+            ':fee_amount' => $fee_amount,
+            ':payment_qr_url' => $payment_qr_url ?: null,
             ':is_featured' => $is_featured,
         ]);
 
@@ -191,7 +211,7 @@ if ($method === 'PUT' || $method === 'PATCH') {
         $fields = [];
         $params = [':id' => $id];
 
-        $allowed = ['slug', 'title', 'category', 'poster_url', 'event_date', 'event_time', 'venue', 'short_description', 'about_details', 'eligibility', 'rules', 'organizers', 'reg_deadline', 'max_seats', 'status', 'registration_mode', 'external_reg_url', 'is_featured'];
+        $allowed = ['slug', 'title', 'category', 'poster_url', 'event_date', 'event_time', 'venue', 'short_description', 'about_details', 'eligibility', 'rules', 'organizers', 'reg_deadline', 'max_seats', 'status', 'registration_mode', 'external_reg_url', 'participation_type', 'team_min_size', 'team_max_size', 'is_paid', 'fee_amount', 'payment_qr_url', 'is_featured'];
         
         foreach ($allowed as $f) {
             if (isset($input[$f])) {

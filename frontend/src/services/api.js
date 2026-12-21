@@ -467,6 +467,40 @@ export const api = {
     });
   },
 
+  uploadPaymentScreenshot(file) {
+    const formData = new FormData();
+    formData.append('file', file);
+    return fetch(`${API_BASE}/api/upload_payment_screenshot.php`, {
+      method: 'POST',
+      body: formData
+    }).then(async (res) => {
+      const data = await res.json();
+      return data;
+    }).catch(() => ({ success: false, message: 'Could not upload screenshot' }));
+  },
+
+  submitUpiPayment(payload) {
+    return request('/api/upi_payments.php?submit=1', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  getUpiPaymentStatus(eventId, email) {
+    return request(`/api/upi_payments.php?status=1&event_id=${encodeURIComponent(eventId)}&email=${encodeURIComponent(email)}`);
+  },
+
+  getUpiPayments() {
+    return request('/api/upi_payments.php');
+  },
+
+  updateUpiPaymentStatus(payload) {
+    return request('/api/upi_payments.php', {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+  },
+
   logout() {
     localStorage.removeItem('ecell_admin_token');
     localStorage.removeItem('ecell_admin_user');

@@ -7,6 +7,7 @@ import {
 import { LinkedInIcon } from '../components/SocialIcons';
 import { api } from '../services/api';
 import RegistrationReceipt from '../components/RegistrationReceipt';
+import assets from '../config/assets';
 
 export default function Register() {
   const [searchParams] = useSearchParams();
@@ -26,18 +27,29 @@ export default function Register() {
     semester_year: '1st Year',
     student_id: '',
     linkedin_url: '',
-    startup_idea: ''
+    startup_idea: '',
+    team_name: '',
+    team_size: 2
   });
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [registeredResult, setRegisteredResult] = useState(null);
   const [closedEvents, setClosedEvents] = useState(new Set());
+  const [upiSettings, setUpiSettings] = useState({});
+  const [utr, setUtr] = useState('');
+  const [teamMembers, setTeamMembers] = useState([]);
+  const [screenshotUrl, setScreenshotUrl] = useState('');
+  const [uploadingScreenshot, setUploadingScreenshot] = useState(false);
+  const [paymentStatus, setPaymentStatus] = useState(null);
+  const chosenEvent = events.find((ev) => String(ev.id) === String(selectedEventId));
 
   useEffect(() => {
     async function loadEvents() {
       const data = await api.getEvents({ status: 'upcoming' });
       setEvents(data);
+      const settingsData = await api.getSettings();
+      setUpiSettings(settingsData?.settings || settingsData || {});
       const closed = new Set(data.filter(ev => ev.registration_mode === 'closed').map(ev => String(ev.id)));
       setClosedEvents(closed);
       if (preselectedEventId) {
@@ -51,9 +63,68 @@ export default function Register() {
     loadEvents();
   }, [preselectedEventId]);
 
+  useEffect(() => {
+    async function loadStatus() {
+      if (!chosenEvent?.is_paid || !formData.email) {
+        setPaymentStatus(null);
+        return;
+      }
+      const result = await api.getUpiPaymentStatus(chosenEvent.id, formData.email);
+      setPaymentStatus(result.success && result.data?.length ? result.data[0] : null);
+    }
+    loadStatus();
+  }, [chosenEvent?.id, formData.email]);
+
+  const handleScreenshotUpload = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setUploadingScreenshot(true);
+    const result = await api.uploadPaymentScreenshot(file);
+    setUploadingScreenshot(false);
+    if (result.success && result.data?.url) {
+      setScreenshotUrl(result.data.url);
+    } else {
+      setErrorMessage(result.message || 'Screenshot upload failed.');
+    }
+  };
+
+  const copyUpiId = async () => {
+    const upiId = upiSettings.upi_id || '';
+    if (!upiId) return;
+    await navigator.clipboard.writeText(upiId);
+  };
+
+  const openUpiIntent = () => {
+    if (!chosenEvent || !upiSettings.upi_id) return;
+    const params = new URLSearchParams({
+      pa: upiSettings.upi_id,
+      pn: upiSettings.upi_payee_name || 'E-Cell DAV Jalandhar',
+      am: String(chosenEvent.fee_amount || 0),
+      cu: 'INR',
+      tn: `Registration fee - ${chosenEvent.title}`
+    });
+    window.location.href = `upi://pay?${params.toString()}`;
+  };
+
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleTeamSizeChange = (e) => {
+    const value = parseInt(e.target.value) || 0;
+    setFormData((prev) => ({ ...prev, team_size: value }));
+    const memberCount = Math.max(0, value - 1);
+    setTeamMembers((prev) => Array.from({ length: memberCount }, (_, index) => prev[index] || {
+      name: '',
+      email: '',
+      phone: '',
+      course: ''
+    }));
+  };
+
+  const updateTeamMember = (index, field, value) => {
+    setTeamMembers((prev) => prev.map((member, i) => i === index ? { ...member, [field]: value } : member));
   };
 
   const handleSubmit = async (e) => {
@@ -89,9 +160,34 @@ export default function Register() {
       return;
     }
 
+    if (chosenEvent.is_paid) {
+      if (String(upiSettings.payments_enabled) !== '1' || !upiSettings.upi_id) {
+        setErrorMessage('Direct UPI payments are currently unavailable. Please contact the organizer.');
+        return;
+      }
+      if (!utr.trim() || !screenshotUrl) {
+        setErrorMessage('Enter the UTR/Transaction ID and upload the payment screenshot.');
+        return;
+      }
+      setSubmitting(true);
+      const result = await api.submitUpiPayment({
+        event_id: chosenEvent.id,
+        ...formData,
+        team_members: teamMembers,
+        utr: utr.trim(),
+        screenshot_url: screenshotUrl
+      });
+      setSubmitting(false);
+      if (result.success) {
+        setPaymentStatus({ status: 'pending', utr: utr.trim() });
+      } else {
+        setErrorMessage(result.message || 'Payment submission failed.');
+      }
+      return;
+    }
+
     // Enforce max_seats capacity
-    const currentRegCount = chosenEvent.current_reg_count || 0;
-    if (chosenEvent.max_seats > 0 && currentRegCount >= chosenEvent.max_seats) {
+    if (chosenEvent.available_seats !== undefined && chosenEvent.available_seats <= 0) {
       setErrorMessage('All available seats for this event have been filled. Please try another event.');
       return;
     }
@@ -100,7 +196,8 @@ export default function Register() {
     const payload = {
       event_id: Number(selectedEventId),
       event_title: chosenEvent.title || 'E-Cell Flagship Event',
-      ...formData
+      ...formData,
+      team_members: teamMembers
     };
 
     const res = await api.registerForEvent(payload);
@@ -124,7 +221,9 @@ export default function Register() {
       semester_year: '1st Year',
       student_id: '',
       linkedin_url: '',
-      startup_idea: ''
+      startup_idea: '',
+      team_name: '',
+      team_size: 2
     });
   };
 
@@ -178,18 +277,122 @@ export default function Register() {
                     <option value="" disabled>-- Select an Open Event --</option>
                     {events.map((ev) => {
                       const isClosed = ev.registration_mode === 'closed';
-                      const isFull = ev.max_seats > 0 && (ev.current_reg_count || 0) >= ev.max_seats;
+                      const isFull = ev.available_seats !== undefined
+                        ? ev.available_seats <= 0
+                        : (ev.max_seats > 0 && (ev.registrations_count || 0) >= ev.max_seats);
                       const disabled = isClosed || isFull;
                       return (
                         <option key={ev.id} value={ev.id} disabled={disabled}>
                           {ev.title} ({ev.category}) • {new Date(ev.event_date).toLocaleDateString()}
-                          {isClosed ? ' [Closed]' : isFull ? ' [Full]' : ''}
+                          {isClosed ? ' [Closed]' : isFull ? ' [Full]' : ev.available_seats != null ? ` • ${ev.available_seats} seats left` : ''}
                         </option>
                       );
                     })}
                   </select>
                 )}
               </div>
+
+              {chosenEvent && (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                  <div className="flex items-center gap-3">
+                    {chosenEvent.poster_url && (
+                      <img src={chosenEvent.poster_url} alt="" className="w-14 h-14 rounded-xl object-cover border border-slate-200" />
+                    )}
+                    <img src={assets.logo} alt="E-Cell DAV" className="w-14 h-14 rounded-xl object-contain border border-slate-200 bg-white p-1" />
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">{chosenEvent.title}</div>
+                      {chosenEvent.is_paid ? (
+                        <div className="text-sm font-black text-blue-700 mt-1">Registration Fee: ₹{Number(chosenEvent.fee_amount || 0).toFixed(2)}</div>
+                      ) : (
+                        <div className="text-xs text-emerald-700 font-bold mt-1">Free event</div>
+                      )}
+                      {chosenEvent.max_seats > 0 && (
+                        <div className={`text-xs font-bold mt-1 ${chosenEvent.available_seats === 0 ? 'text-rose-700' : 'text-slate-700'}`}>
+                          {chosenEvent.available_seats === 0 ? 'All seats filled' : `${chosenEvent.available_seats} of ${chosenEvent.max_seats} seats available`}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {chosenEvent?.is_paid && (
+                <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 sm:p-5 space-y-4">
+                  <div>
+                    <h3 className="font-bold text-slate-900">Direct UPI Payment</h3>
+                    <p className="text-[11px] text-slate-500 mt-1">Pay manually, then submit proof for admin verification. No payment is marked successful automatically.</p>
+                  </div>
+                  {String(upiSettings.payments_enabled) === '1' && upiSettings.upi_id ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4 items-center">
+                      <div className="space-y-2">
+                        <div className="text-xs text-slate-600">UPI ID</div>
+                        <div className="flex items-center gap-2">
+                          <code className="flex-1 rounded-lg bg-white border border-slate-200 px-3 py-2 text-sm font-bold text-slate-900 break-all">{upiSettings.upi_id}</code>
+                          <button type="button" onClick={copyUpiId} className="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold">Copy</button>
+                        </div>
+                        <div className="text-sm font-black text-blue-700">Amount: ₹{Number(chosenEvent.fee_amount || 0).toFixed(2)}</div>
+                        <button type="button" onClick={openUpiIntent} className="px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold">Pay Now with UPI</button>
+                      </div>
+                      {(chosenEvent.payment_qr_url || upiSettings.upi_qr_url) && (
+                        <img src={chosenEvent.payment_qr_url || upiSettings.upi_qr_url} alt="UPI QR code" className="w-36 h-36 object-contain rounded-xl bg-white border border-slate-200 p-2 mx-auto" />
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">Direct UPI payments are currently disabled or not configured.</div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-semibold text-slate-600 block mb-1">UTR / Transaction ID *</label>
+                      <input value={utr} onChange={(e) => setUtr(e.target.value)} required className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm" placeholder="Enter 12+ digit UTR" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-600 block mb-1">Payment Screenshot *</label>
+                      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleScreenshotUpload} className="w-full text-xs" />
+                      {uploadingScreenshot && <span className="text-[11px] text-blue-600">Uploading...</span>}
+                      {screenshotUrl && <span className="text-[11px] text-emerald-700">Screenshot uploaded</span>}
+                    </div>
+                  </div>
+                  {paymentStatus && (
+                    <div className={`text-xs font-bold rounded-xl p-3 ${paymentStatus.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : paymentStatus.status === 'rejected' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`}>
+                      Payment status: {paymentStatus.status?.toUpperCase()}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {chosenEvent?.participation_type === 'team' && (
+                <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-semibold text-slate-600 block mb-1">Team Name *</label>
+                      <input name="team_name" value={formData.team_name} onChange={handleChange} required className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm" placeholder="Enter team name" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-600 block mb-1">Team Size ({chosenEvent.team_min_size || 2}-{chosenEvent.team_max_size || 4}) *</label>
+                      <input name="team_size" type="number" min={chosenEvent.team_min_size || 2} max={chosenEvent.team_max_size || 4} value={formData.team_size} onChange={handleTeamSizeChange} required className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm" />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500">The participant details below are for the team leader. Add the remaining team members here.</p>
+                  {teamMembers.map((member, index) => (
+                    <div key={index} className="rounded-xl border border-violet-200 bg-white p-3 space-y-3">
+                      <div className="text-xs font-bold text-violet-700">Team Member {index + 2}</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {[
+                          ['name', 'Full Name *', 'text'],
+                          ['email', 'Email *', 'email'],
+                          ['phone', 'Phone *', 'tel'],
+                          ['course', 'Course / Department *', 'text']
+                        ].map(([field, label, type]) => (
+                          <div key={field}>
+                            <label className="text-xs font-semibold text-slate-600 block mb-1">{label}</label>
+                            <input type={type} value={member[field] || ''} onChange={(e) => updateTeamMember(index, field, e.target.value)} required className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {/* Personal Details */}
               <div className="space-y-3 pt-2 border-t border-slate-100">

@@ -23,6 +23,10 @@ $semester_year = trim($input['semester_year'] ?? '');
 $student_id = trim($input['student_id'] ?? '');
 $linkedin_url = trim($input['linkedin_url'] ?? '');
 $startup_idea = trim($input['startup_idea'] ?? '');
+$team_name = trim($input['team_name'] ?? '');
+$team_size = intval($input['team_size'] ?? 0);
+$teamMembers = $input['team_members'] ?? [];
+$teamMembersJson = is_array($teamMembers) ? json_encode($teamMembers) : (trim((string)$teamMembers) ?: null);
 
 // Validation
 if (empty($event_id) || empty($full_name) || empty($email) || empty($phone) || empty($college) || empty($course) || empty($semester_year)) {
@@ -46,8 +50,9 @@ if (!$pdo) {
 
 try {
     // 1. Verify Event Status
-    $stmt = $pdo->prepare("SELECT id, title, status, registration_mode, reg_deadline, max_seats,
-                           (SELECT COUNT(*) FROM event_registrations WHERE event_id = events.id) as current_reg_count
+    $stmt = $pdo->prepare("SELECT id, title, status, registration_mode, reg_deadline, max_seats, participation_type, team_min_size, team_max_size,
+                           (SELECT COALESCE(SUM(CASE WHEN events.participation_type = 'team' AND r.team_size IS NOT NULL THEN r.team_size ELSE 1 END), 0)
+                            FROM event_registrations r WHERE r.event_id = events.id) as current_reg_count
                            FROM events WHERE id = :id LIMIT 1");
     $stmt->execute([':id' => $event_id]);
     $event = $stmt->fetch();
@@ -66,6 +71,12 @@ try {
 
     if ($event['max_seats'] > 0 && $event['current_reg_count'] >= $event['max_seats']) {
         sendJsonResponse(false, 'All available seats for this event have been filled.', null, 400);
+    }
+
+    if (($event['participation_type'] ?? 'individual') === 'team') {
+        if ($team_name === '' || $team_size < intval($event['team_min_size']) || $team_size > intval($event['team_max_size'])) {
+            sendJsonResponse(false, 'Team name and team size within the allowed range are required.', null, 400);
+        }
     }
 
     // 2. Check for duplicate registration by email
@@ -90,8 +101,8 @@ try {
 
     // 4. Insert registration
     $insStmt = $pdo->prepare("INSERT INTO event_registrations 
-        (reg_code, event_id, full_name, email, phone, college, course, semester_year, student_id, linkedin_url, startup_idea, status) 
-        VALUES (:reg_code, :event_id, :full_name, :email, :phone, :college, :course, :semester_year, :student_id, :linkedin_url, :startup_idea, 'confirmed')");
+        (reg_code, event_id, full_name, email, phone, college, course, semester_year, student_id, linkedin_url, startup_idea, team_name, team_size, team_members_json, status)
+        VALUES (:reg_code, :event_id, :full_name, :email, :phone, :college, :course, :semester_year, :student_id, :linkedin_url, :startup_idea, :team_name, :team_size, :team_members_json, 'confirmed')");
 
     $insStmt->execute([
         ':reg_code' => $reg_code,
@@ -104,7 +115,10 @@ try {
         ':semester_year' => $semester_year,
         ':student_id' => $student_id,
         ':linkedin_url' => $linkedin_url,
-        ':startup_idea' => $startup_idea
+        ':startup_idea' => $startup_idea,
+        ':team_name' => $team_name ?: null,
+        ':team_size' => $team_size ?: null,
+        ':team_members_json' => $teamMembersJson
     ]);
 
     // Send confirmation email to registrant
@@ -129,6 +143,7 @@ try {
         'phone' => $phone,
         'college' => $college,
         'course' => $course,
+        'semester_year' => $semester_year,
         'registered_at' => date('Y-m-d H:i:s')
     ]);
 

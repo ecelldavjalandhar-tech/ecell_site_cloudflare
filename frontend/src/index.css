@@ -499,6 +499,115 @@ footer {
     color: #0F172A;
   }
 
+  /* Consistent, readable admin visual system (aligned with the public warm palette). */
+  .ecell-admin > .min-h-screen.admin-login-page {
+    background-color: #FFF9F3;
+    background-image: radial-gradient(rgba(76, 53, 42, 0.16) 0.9px, transparent 1px);
+    background-size: 18px 18px;
+  }
+
+  .ecell-admin .admin-login-page > .max-w-md > a {
+    color: #4B5563;
+  }
+
+  .ecell-admin .admin-login-page > .max-w-md > a:hover {
+    color: #211A16;
+  }
+
+  .ecell-admin .admin-login-card {
+    background: rgba(255, 253, 249, 0.98);
+    border: 1px solid #D8CBBB;
+    box-shadow: 0 24px 55px rgba(76, 53, 42, 0.18);
+  }
+
+  .ecell-admin .admin-login-card h1 {
+    color: #211A16;
+  }
+
+  .ecell-admin .admin-login-card p,
+  .ecell-admin .admin-login-card label,
+  .ecell-admin .admin-login-card .text-slate-300,
+  .ecell-admin .admin-login-card .text-slate-400 {
+    color: #4B5563;
+  }
+
+  .ecell-admin .admin-login-card .admin-login-input {
+    background: #FFFFFF;
+    color: #172033;
+    border-color: #B8A99A;
+  }
+
+  .ecell-admin .admin-login-card .admin-login-input:-webkit-autofill,
+  .ecell-admin .admin-login-card .admin-login-input:-webkit-autofill:hover,
+  .ecell-admin .admin-login-card .admin-login-input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #FFFFFF inset;
+    -webkit-text-fill-color: #172033;
+  }
+
+  .ecell-admin .admin-login-card .bg-slate-950\/70 {
+    background: #F4ECE2;
+    border-color: #D8CBBB;
+  }
+
+  .ecell-admin .admin-login-card .bg-slate-950\/70 .text-slate-400 {
+    color: #64748B;
+  }
+
+  .ecell-admin .admin-login-card .bg-slate-950\/70 .text-white {
+    color: #211A16;
+  }
+
+  .ecell-admin .admin-dashboard {
+    background-color: #FFF9F3;
+    background-image: radial-gradient(rgba(76, 53, 42, 0.12) 0.75px, transparent 0.75px);
+    background-size: 18px 18px;
+  }
+
+  .ecell-admin .admin-sidebar {
+    background: rgba(255, 253, 249, 0.97);
+    border-color: #D8CBBB;
+  }
+
+  @media (min-width: 768px) {
+    .ecell-admin .admin-sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+  }
+
+  .ecell-admin .admin-dashboard .text-slate-400 {
+    color: #64748B;
+  }
+
+  .ecell-admin .admin-dashboard .text-slate-500 {
+    color: #475569;
+  }
+
+  .ecell-admin .admin-dashboard .text-slate-600 {
+    color: #334155;
+  }
+
+  .ecell-admin .admin-dashboard .ui-card,
+  .ecell-admin .admin-dashboard .bg-white {
+    box-shadow: 0 8px 24px rgba(76, 53, 42, 0.08);
+  }
+
+  .ecell-admin .admin-dashboard .border-slate-200,
+  .ecell-admin .admin-dashboard .border-slate-100 {
+    border-color: #DED4C8;
+  }
+
+  .ecell-admin .admin-dashboard table {
+    font-size: 0.8125rem;
+  }
+
+  .ecell-admin .admin-dashboard input,
+  .ecell-admin .admin-dashboard select,
+  .ecell-admin .admin-dashboard textarea {
+    min-height: 2.5rem;
+  }
+
   .ecell-public .bg-slate-900,
   .ecell-public .bg-\[\#0A1128\] {
     background-color: #382820;

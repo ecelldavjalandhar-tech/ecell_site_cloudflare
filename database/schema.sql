@@ -40,6 +40,12 @@ CREATE TABLE IF NOT EXISTS `events` (
     `status` ENUM('upcoming', 'live', 'ongoing', 'past', 'cancelled') DEFAULT 'upcoming',
     `registration_mode` ENUM('internal', 'external', 'closed') DEFAULT 'internal',
     `external_reg_url` VARCHAR(500) DEFAULT NULL,
+    `participation_type` ENUM('individual','team') DEFAULT 'individual',
+    `team_min_size` INT DEFAULT 1,
+    `team_max_size` INT DEFAULT 1,
+    `is_paid` TINYINT(1) DEFAULT 0,
+    `fee_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `payment_qr_url` VARCHAR(500) DEFAULT NULL,
     `is_featured` TINYINT(1) DEFAULT 0,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -66,12 +72,43 @@ CREATE TABLE IF NOT EXISTS `event_registrations` (
     `student_id` VARCHAR(50) DEFAULT NULL,
     `linkedin_url` VARCHAR(255) DEFAULT NULL,
     `startup_idea` TEXT DEFAULT NULL,
+    `team_name` VARCHAR(150) DEFAULT NULL,
+    `team_size` INT DEFAULT NULL,
+    `team_members_json` LONGTEXT DEFAULT NULL,
+    `payment_order_id` VARCHAR(100) DEFAULT NULL,
+    `payment_id` VARCHAR(100) DEFAULT NULL,
+    `payment_status` VARCHAR(30) DEFAULT NULL,
     `status` ENUM('confirmed', 'attended', 'cancelled') DEFAULT 'confirmed',
     `registered_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX `idx_reg_event` (`event_id`),
     INDEX `idx_reg_code` (`reg_code`),
     INDEX `idx_reg_email` (`email`),
     CONSTRAINT `fk_registrations_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Direct UPI payment submissions require manual admin verification.
+CREATE TABLE IF NOT EXISTS `upi_payment_submissions` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `event_id` INT NOT NULL,
+    `full_name` VARCHAR(150) NOT NULL,
+    `email` VARCHAR(150) NOT NULL,
+    `phone` VARCHAR(25) NOT NULL,
+    `college` VARCHAR(200) DEFAULT NULL,
+    `course` VARCHAR(100) DEFAULT NULL,
+    `semester_year` VARCHAR(50) DEFAULT NULL,
+    `team_name` VARCHAR(150) DEFAULT NULL,
+    `team_size` INT DEFAULT NULL,
+    `team_members_json` LONGTEXT DEFAULT NULL,
+    `utr` VARCHAR(100) NOT NULL,
+    `screenshot_url` VARCHAR(500) NOT NULL,
+    `amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `status` ENUM('pending','approved','rejected') DEFAULT 'pending',
+    `admin_note` TEXT DEFAULT NULL,
+    `submitted_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `reviewed_at` DATETIME DEFAULT NULL,
+    INDEX `idx_upi_event` (`event_id`),
+    INDEX `idx_upi_status` (`status`),
+    CONSTRAINT `fk_upi_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 4. Team Members Table
@@ -209,7 +246,11 @@ INSERT INTO `site_settings` (`setting_key`, `setting_value`, `description`) VALU
 ('instagram_url', 'https://instagram.com/ecell_dav_jalandhar', 'Instagram URL'),
 ('linkedin_url', 'https://linkedin.com/company/ecell-dav-jalandhar', 'LinkedIn Page URL'),
 ('youtube_url', 'https://youtube.com/@ecelldavjalandhar', 'YouTube Channel URL'),
-('enable_registrations', '1', 'Global Registration Switch')
+('enable_registrations', '1', 'Global Registration Switch'),
+('upi_id', '', 'Direct UPI ID'),
+('upi_qr_url', '', 'Direct UPI QR Code URL'),
+('upi_payee_name', 'E-Cell DAV Jalandhar', 'UPI Payee Name'),
+('payments_enabled', '1', 'Direct UPI Payments Switch')
 ON DUPLICATE KEY UPDATE `setting_value`=VALUES(`setting_value`);
 
 -- Seed Homepage Stats
