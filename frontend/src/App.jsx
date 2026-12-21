@@ -4,7 +4,6 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ScrollToTop from './components/ScrollToTop';
-import EntrepreneurshipQuote from './components/EntrepreneurshipQuote';
 
 // Public Pages
 import About from './pages/About';
@@ -55,7 +54,6 @@ export default function App() {
       <div className="min-h-screen flex flex-col bg-background text-text selection:bg-accent selection:text-background">
         <ScrollToTop />
         {!isUiPreview && <Navbar />}
-        {!isAdminRoute && <EntrepreneurshipQuote />}
 
         <main className={`flex-1 ${isUiPreview ? '' : isAdminRoute ? 'ecell-admin' : 'ecell-public'}`}>
           <Routes>
