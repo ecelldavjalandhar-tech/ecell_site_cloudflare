@@ -26,6 +26,8 @@ pnpm-debug.log*
 .env
 .env.local
 .env.*.local
+.dev.vars
+.wrangler/
 
 # OS generated files
 .DS_Store

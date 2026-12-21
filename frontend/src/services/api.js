@@ -8,7 +8,7 @@ import {
   defaultResources
 } from '../data/defaultData';
 
-export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost/backend';
+export const API_BASE = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost/backend' : '');
 
 // Helper for HTTP requests
 async function request(endpoint, options = {}) {

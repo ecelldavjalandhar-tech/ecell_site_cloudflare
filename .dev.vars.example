@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local `npm run dev` (never commit .dev.vars)
+JWT_SECRET=replace_with_a_long_random_secret_at_least_64_chars
+CLOUDINARY_URL=cloudinary://<api_key>:<api_secret>@<cloud_name>
+CLOUDINARY_FOLDER=ecell/uploads
+# Optional: comma-separated extra allowed CORS origins
+# FRONTEND_URL=https://ecell-dav-jalandhar.your-subdomain.workers.dev

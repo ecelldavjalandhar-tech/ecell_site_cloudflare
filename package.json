@@ -1,0 +1,19 @@
+{
+  "name": "ecell-dav-cloudflare",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "cf:build": "cd frontend && npm ci && npm run build",
+    "dev": "wrangler dev",
+    "deploy": "cd frontend && npm run build && cd .. && wrangler deploy",
+    "d1:init:local": "wrangler d1 execute ecell-dav-db --local --file=./database/d1_schema.sql",
+    "d1:init:remote": "wrangler d1 execute ecell-dav-db --remote --file=./database/d1_schema.sql"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
