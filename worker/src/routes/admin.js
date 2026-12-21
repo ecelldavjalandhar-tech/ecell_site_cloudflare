@@ -199,8 +199,17 @@ export async function handleSettings(request, env) {
 
     const input = await readJsonBody(request);
     try {
+      let oldQrUrl = null;
+      let newQrUrl = null;
       const batch = [];
       if (input.settings && typeof input.settings === 'object' && !Array.isArray(input.settings)) {
+        if (Object.prototype.hasOwnProperty.call(input.settings, 'upi_qr_url')) {
+          const prevQr = await env.DB.prepare(
+            "SELECT setting_value FROM site_settings WHERE setting_key = 'upi_qr_url' LIMIT 1"
+          ).first();
+          oldQrUrl = prevQr?.setting_value || null;
+          newQrUrl = String(input.settings.upi_qr_url ?? '').trim();
+        }
         const stmt = env.DB.prepare(
           `INSERT INTO site_settings (setting_key, setting_value, updated_at)
            VALUES (?, ?, datetime('now'))
@@ -234,7 +243,19 @@ export async function handleSettings(request, env) {
       }
 
       if (batch.length) await env.DB.batch(batch);
-      return jsonResponse(request, env, true, 'Settings saved successfully');
+
+      let cleanup = null;
+      if (oldQrUrl && newQrUrl !== null && String(oldQrUrl).trim() !== newQrUrl) {
+        cleanup = await deleteCloudinaryByUrl(oldQrUrl, env, env.DB);
+      }
+
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Settings saved successfully',
+        cleanup ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }
@@ -335,6 +356,59 @@ function detectMimeFromMagic(bytes) {
   return null;
 }
 
+export async function handleEmailConfigStatus(request, env) {
+  const configured = Boolean(env.RESEND_API_KEY);
+  return jsonResponse(
+    request,
+    env,
+    true,
+    configured ? 'Email provider is configured' : 'Email credentials pending',
+    {
+      configured,
+      provider: configured ? 'resend' : 'none',
+      from_configured: Boolean(env.NOTIFICATION_FROM_EMAIL),
+    }
+  );
+}
+
+export async function handleUploadPaymentScreenshot(request, env) {
+  if (request.method !== 'POST') {
+    return jsonResponse(request, env, false, 'Method not allowed', null, 405);
+  }
+
+  const limited = await checkRateLimit(request, env, 10, 60);
+  if (limited) return limited;
+
+  let formData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return jsonResponse(request, env, false, 'Payment screenshot is required.', null, 400);
+  }
+
+  const file = formData.get('file');
+  if (!file || typeof file === 'string') {
+    return jsonResponse(request, env, false, 'Payment screenshot is required.', null, 400);
+  }
+
+  if (file.size > 10 * 1024 * 1024) {
+    return jsonResponse(request, env, false, 'Screenshot exceeds 10MB limit.', null, 413);
+  }
+
+  const headBytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const mimeType = detectMimeFromMagic(headBytes);
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
+    return jsonResponse(request, env, false, 'Only JPG, PNG or WEBP screenshots are allowed.', null, 400);
+  }
+
+  try {
+    const result = await uploadToCloudinary(file, env, 'ecell/payment-screenshots');
+    return jsonResponse(request, env, true, 'Screenshot uploaded', { url: result.url });
+  } catch (err) {
+    return jsonResponse(request, env, false, err.message, null, 502);
+  }
+}
+
 export async function handleUpload(request, env) {
   const url = new URL(request.url);
   const method = request.method;
@@ -355,7 +429,7 @@ export async function handleUpload(request, env) {
     try {
       const res = publicId
         ? await deleteFromCloudinary(publicId, resourceType, env)
-        : await deleteCloudinaryByUrl(targetUrl, env);
+        : await deleteCloudinaryByUrl(targetUrl, env, env.DB);
 
       if (!res.ok) {
         return jsonResponse(request, env, false, `Cloudinary delete failed: ${res.result}`, res, 502);

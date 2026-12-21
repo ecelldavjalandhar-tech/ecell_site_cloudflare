@@ -208,30 +208,42 @@ if ($method === 'PUT' || $method === 'PATCH') {
     }
 
     try {
+        $prevStmt = $pdo->prepare("SELECT poster_url, payment_qr_url, speakers FROM events WHERE id = :id LIMIT 1");
+        $prevStmt->execute([':id' => $id]);
+        $prev = $prevStmt->fetch() ?: [];
+
         $fields = [];
         $params = [':id' => $id];
 
         $allowed = ['slug', 'title', 'category', 'poster_url', 'event_date', 'event_time', 'venue', 'short_description', 'about_details', 'eligibility', 'rules', 'organizers', 'reg_deadline', 'max_seats', 'status', 'registration_mode', 'external_reg_url', 'participation_type', 'team_min_size', 'team_max_size', 'is_paid', 'fee_amount', 'payment_qr_url', 'is_featured'];
         
         foreach ($allowed as $f) {
-            if (isset($input[$f])) {
+            if (array_key_exists($f, $input)) {
                 $fields[] = "`$f` = :$f";
-                $params[":$f"] = $input[$f];
+                if ($f === 'payment_qr_url') {
+                    $params[":$f"] = trim((string)$input[$f]) ?: null;
+                } elseif ($f === 'reg_deadline' || $f === 'external_reg_url') {
+                    $params[":$f"] = trim((string)$input[$f]) ?: null;
+                } else {
+                    $params[":$f"] = $input[$f];
+                }
             }
         }
 
         // Special handling for json fields
-        if (isset($input['learn_points'])) {
+        $newSpeakersJson = null;
+        if (array_key_exists('learn_points', $input)) {
             $fields[] = "`learn_points` = :learn_points";
             $params[':learn_points'] = is_array($input['learn_points']) ? json_encode($input['learn_points']) : $input['learn_points'];
         }
-        if (isset($input['schedule'])) {
+        if (array_key_exists('schedule', $input)) {
             $fields[] = "`schedule` = :schedule";
             $params[':schedule'] = is_array($input['schedule']) ? json_encode($input['schedule']) : $input['schedule'];
         }
-        if (isset($input['speakers'])) {
+        if (array_key_exists('speakers', $input)) {
+            $newSpeakersJson = is_array($input['speakers']) ? json_encode($input['speakers']) : $input['speakers'];
             $fields[] = "`speakers` = :speakers";
-            $params[':speakers'] = is_array($input['speakers']) ? json_encode($input['speakers']) : $input['speakers'];
+            $params[':speakers'] = $newSpeakersJson;
         }
 
         if (empty($fields)) {
@@ -242,7 +254,34 @@ if ($method === 'PUT' || $method === 'PATCH') {
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
 
-        sendJsonResponse(true, 'Event updated successfully');
+        // Clean up replaced/cleared Cloudinary assets after DB update succeeds
+        $urlsToClean = [];
+        if (array_key_exists('poster_url', $input) && !empty($prev['poster_url']) && trim((string)$input['poster_url']) !== trim((string)$prev['poster_url'])) {
+            $urlsToClean[] = $prev['poster_url'];
+        }
+        if (array_key_exists('payment_qr_url', $input) && !empty($prev['payment_qr_url']) && trim((string)$input['payment_qr_url']) !== trim((string)$prev['payment_qr_url'])) {
+            $urlsToClean[] = $prev['payment_qr_url'];
+        }
+        if ($newSpeakersJson !== null && !empty($prev['speakers'])) {
+            $oldSpeakers = json_decode($prev['speakers'], true) ?: [];
+            $newSpeakers = json_decode($newSpeakersJson, true) ?: [];
+            $newPhotos = array_filter(array_map(fn($s) => trim((string)($s['photo'] ?? '')), is_array($newSpeakers) ? $newSpeakers : []));
+            foreach (is_array($oldSpeakers) ? $oldSpeakers : [] as $sp) {
+                $oldPhoto = trim((string)($sp['photo'] ?? ''));
+                if ($oldPhoto !== '' && !in_array($oldPhoto, $newPhotos, true)) {
+                    $urlsToClean[] = $oldPhoto;
+                }
+            }
+        }
+        $cleanup = [];
+        if (!empty($urlsToClean)) {
+            require_once __DIR__ . '/../config/cloudinary.php';
+            foreach (array_unique($urlsToClean) as $u) {
+                $cleanup[$u] = Cloudinary::deleteByUrl($u, $pdo);
+            }
+        }
+
+        sendJsonResponse(true, 'Event updated successfully', !empty($cleanup) ? ['cloudinary_cleanup' => $cleanup] : null);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }
@@ -262,19 +301,34 @@ if ($method === 'DELETE') {
     }
 
     try {
-        $find = $pdo->prepare("SELECT poster_url FROM events WHERE id = :id LIMIT 1");
+        $find = $pdo->prepare("SELECT poster_url, payment_qr_url, speakers FROM events WHERE id = :id LIMIT 1");
         $find->execute([':id' => $id]);
         $row = $find->fetch();
 
         $stmt = $pdo->prepare("DELETE FROM events WHERE id = :id");
         $stmt->execute([':id' => $id]);
 
-        if (!empty($row['poster_url'])) {
-            require_once __DIR__ . '/../config/cloudinary.php';
-            Cloudinary::deleteByUrl($row['poster_url']);
+        $urlsToClean = [];
+        if (!empty($row['poster_url'])) $urlsToClean[] = $row['poster_url'];
+        if (!empty($row['payment_qr_url'])) $urlsToClean[] = $row['payment_qr_url'];
+        if (!empty($row['speakers'])) {
+            $speakers = json_decode($row['speakers'], true) ?: [];
+            if (is_array($speakers)) {
+                foreach ($speakers as $sp) {
+                    if (!empty($sp['photo'])) $urlsToClean[] = $sp['photo'];
+                }
+            }
         }
 
-        sendJsonResponse(true, 'Event deleted successfully');
+        $cleanup = [];
+        if (!empty($urlsToClean)) {
+            require_once __DIR__ . '/../config/cloudinary.php';
+            foreach (array_unique($urlsToClean) as $u) {
+                $cleanup[$u] = Cloudinary::deleteByUrl($u, $pdo);
+            }
+        }
+
+        sendJsonResponse(true, 'Event deleted successfully', !empty($cleanup) ? ['cloudinary_cleanup' => $cleanup] : null);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }

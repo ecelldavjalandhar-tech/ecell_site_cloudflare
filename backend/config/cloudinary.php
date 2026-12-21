@@ -50,6 +50,15 @@ class Cloudinary {
         }
     }
 
+    private static function signParams(array $params, string $secret): string {
+        ksort($params);
+        $parts = [];
+        foreach ($params as $k => $v) {
+            $parts[] = $k . '=' . $v;
+        }
+        return sha1(implode('&', $parts) . $secret);
+    }
+
     /** Upload a local file. Returns ['url','public_id','resource_type','bytes','format'] or throws RuntimeException. */
     public static function upload($path, $folder = null) {
         $cfg = self::config();
@@ -57,9 +66,7 @@ class Cloudinary {
         if (!function_exists('curl_init')) throw new RuntimeException('PHP cURL extension is required for Cloudinary uploads.');
 
         $params = ['folder' => $folder ?: $cfg['folder'], 'timestamp' => time()];
-        ksort($params);
-        $toSign = urldecode(http_build_query($params));
-        $params['signature'] = sha1($toSign . $cfg['secret']);
+        $params['signature'] = self::signParams($params, $cfg['secret']);
         $params['api_key'] = $cfg['key'];
         $params['file'] = new CURLFile($path);
 
@@ -134,12 +141,84 @@ class Cloudinary {
         return ['public_id' => $publicId, 'resource_type' => $resourceType];
     }
 
-    /** Delete a Cloudinary asset by public_id. Returns true on 'ok' or 'not found'. */
+    /** Shared seed/preset and static brand assets must never be deleted from Cloudinary. */
+    public static function isProtectedPublicId($publicId) {
+        if (!$publicId || !is_string($publicId)) return false;
+        $normalized = ltrim(trim($publicId), '/');
+        if (str_starts_with($normalized, 'ecell/seed/')) return true;
+        $brandAssets = [
+            'ecell/logo',
+            'ecell/backdrop_night_image',
+            'ecell/backdrop_day_image',
+            'ecell/backdrop_night_video',
+            'ecell/backdrop_day_video',
+        ];
+        return in_array($normalized, $brandAssets, true);
+    }
+
+    /** Check whether a Cloudinary asset URL is still referenced by any database record. */
+    public static function isUrlReferenced($pdo, $url) {
+        if (!$pdo || !$url || !is_string($url)) return false;
+        $trimmed = trim($url);
+        if ($trimmed === '') return false;
+
+        $asset = self::extractAsset($trimmed);
+        $checks = [
+            ['SELECT COUNT(*) FROM events WHERE poster_url = :v OR payment_qr_url = :v', $trimmed],
+            ['SELECT COUNT(*) FROM team_members WHERE photo_url = :v', $trimmed],
+            ['SELECT COUNT(*) FROM gallery WHERE image_url = :v', $trimmed],
+            ['SELECT COUNT(*) FROM achievements WHERE image_url = :v', $trimmed],
+            ['SELECT COUNT(*) FROM resources WHERE file_url = :v', $trimmed],
+            ['SELECT COUNT(*) FROM upi_payment_submissions WHERE screenshot_url = :v', $trimmed],
+            ["SELECT COUNT(*) FROM site_settings WHERE setting_key = 'upi_qr_url' AND setting_value = :v", $trimmed],
+        ];
+
+        foreach ($checks as [$sql, $val]) {
+            try {
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute([':v' => $val]);
+                if ((int)$stmt->fetchColumn() > 0) return true;
+            } catch (Throwable $e) {
+                // Ignore missing optional tables/columns during reference check
+            }
+        }
+
+        // Also check speaker photos stored inside events.speakers JSON
+        try {
+            $pattern = '%' . ($asset ? $asset['public_id'] : $trimmed) . '%';
+            $stmt = $pdo->prepare("SELECT speakers FROM events WHERE speakers IS NOT NULL AND speakers LIKE :p");
+            $stmt->execute([':p' => $pattern]);
+            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $speakers = json_decode($row['speakers'] ?? '[]', true);
+                if (!is_array($speakers)) continue;
+                foreach ($speakers as $sp) {
+                    $photo = trim($sp['photo'] ?? '');
+                    if ($photo === '') continue;
+                    if ($photo === $trimmed) return true;
+                    if ($asset) {
+                        $spAsset = self::extractAsset($photo);
+                        if ($spAsset && $spAsset['public_id'] === $asset['public_id'] && $spAsset['resource_type'] === $asset['resource_type']) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // Non-fatal
+        }
+
+        return false;
+    }
+
+    /** Delete a Cloudinary asset by public_id. Returns ['ok' => bool, 'result' => string]. */
     public static function delete($publicId, $resourceType = 'image') {
         $cfg = self::config();
         if (!$cfg) throw new RuntimeException('Cloudinary is not configured on the server.');
         if (!function_exists('curl_init')) throw new RuntimeException('PHP cURL extension is required for Cloudinary deletes.');
-        if (!$publicId) return false;
+        if (!$publicId) return ['ok' => true, 'result' => 'skipped'];
+        if (self::isProtectedPublicId($publicId)) {
+            return ['ok' => true, 'result' => 'skipped_protected'];
+        }
 
         $allowed = ['image', 'video', 'raw'];
         if (!in_array($resourceType, $allowed, true)) $resourceType = 'image';
@@ -149,9 +228,7 @@ class Cloudinary {
             'public_id' => $publicId,
             'timestamp' => time(),
         ];
-        ksort($params);
-        $toSign = urldecode(http_build_query($params));
-        $params['signature'] = sha1($toSign . $cfg['secret']);
+        $params['signature'] = self::signParams($params, $cfg['secret']);
         $params['api_key'] = $cfg['key'];
 
         $ch = curl_init("https://api.cloudinary.com/v1_1/{$cfg['cloud']}/{$resourceType}/destroy");
@@ -176,10 +253,16 @@ class Cloudinary {
         return ['ok' => ($result === 'ok' || $result === 'not found'), 'result' => $result];
     }
 
-    /** Best-effort delete by Cloudinary URL. Ignores external/non-Cloudinary URLs cleanly. */
-    public static function deleteByUrl($url) {
+    /** Best-effort delete by Cloudinary URL. Skips external URLs, protected seed/brand assets, and still-referenced URLs. */
+    public static function deleteByUrl($url, $pdo = null) {
         $asset = self::extractAsset($url);
         if (!$asset) return ['ok' => true, 'result' => 'skipped'];
+        if (self::isProtectedPublicId($asset['public_id'])) {
+            return ['ok' => true, 'result' => 'skipped_protected'];
+        }
+        if ($pdo && self::isUrlReferenced($pdo, $url)) {
+            return ['ok' => true, 'result' => 'skipped_referenced'];
+        }
         try {
             return self::delete($asset['public_id'], $asset['resource_type']);
         } catch (Throwable $e) {

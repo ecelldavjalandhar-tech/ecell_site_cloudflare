@@ -26,11 +26,14 @@ function parseJsonArray(val) {
 }
 
 function formatEvent(row) {
+  const maxSeats = Number.parseInt(row.max_seats ?? 0, 10) || 0;
+  const regCount = Number.parseInt(row.registrations_count ?? 0, 10) || 0;
   return {
     ...row,
     learn_points: parseJsonArray(row.learn_points),
     schedule: parseJsonArray(row.schedule),
     speakers: parseJsonArray(row.speakers),
+    available_seats: maxSeats > 0 ? Math.max(0, maxSeats - regCount) : null,
   };
 }
 
@@ -48,7 +51,8 @@ export async function handleEvents(request, env) {
     try {
       if (id || slug) {
         const sql = `SELECT e.*,
-          (SELECT COUNT(*) FROM event_registrations WHERE event_id = e.id) AS registrations_count
+          (SELECT COALESCE(SUM(CASE WHEN e.participation_type = 'team' AND r.team_size IS NOT NULL THEN r.team_size ELSE 1 END), 0)
+           FROM event_registrations r WHERE r.event_id = e.id) AS registrations_count
           FROM events e WHERE ${id ? 'e.id = ?' : 'e.slug = ?'} LIMIT 1`;
         const row = await env.DB.prepare(sql).bind(id || slug).first();
         if (!row) {
@@ -58,7 +62,8 @@ export async function handleEvents(request, env) {
       }
 
       let sql = `SELECT e.*,
-        (SELECT COUNT(*) FROM event_registrations WHERE event_id = e.id) AS registrations_count
+        (SELECT COALESCE(SUM(CASE WHEN e.participation_type = 'team' AND r.team_size IS NOT NULL THEN r.team_size ELSE 1 END), 0)
+         FROM event_registrations r WHERE r.event_id = e.id) AS registrations_count
         FROM events e WHERE 1=1`;
       const bindings = [];
 
@@ -105,11 +110,18 @@ export async function handleEvents(request, env) {
       ? JSON.stringify(input.speakers)
       : String(input.speakers ?? '[]');
 
+    const participationType = input.participation_type === 'team' ? 'team' : 'individual';
+    const teamMinSize = Math.max(1, Number.parseInt(input.team_min_size ?? 1, 10) || 1);
+    const teamMaxSize = Math.max(teamMinSize, Number.parseInt(input.team_max_size ?? teamMinSize, 10) || teamMinSize);
+    const isPaid = input.is_paid ? 1 : 0;
+    const feeAmount = Math.max(0, Number.parseFloat(input.fee_amount ?? 0) || 0);
+    const paymentQrUrl = String(input.payment_qr_url || '').trim() || null;
+
     try {
       const res = await env.DB.prepare(
         `INSERT INTO events
-          (slug, title, category, poster_url, event_date, event_time, venue, short_description, about_details, learn_points, eligibility, rules, schedule, speakers, organizers, reg_deadline, max_seats, status, registration_mode, external_reg_url, is_featured)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          (slug, title, category, poster_url, event_date, event_time, venue, short_description, about_details, learn_points, eligibility, rules, schedule, speakers, organizers, reg_deadline, max_seats, status, registration_mode, external_reg_url, participation_type, team_min_size, team_max_size, is_paid, fee_amount, payment_qr_url, is_featured)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
         .bind(
           slug,
@@ -132,6 +144,12 @@ export async function handleEvents(request, env) {
           input.status ?? 'upcoming',
           input.registration_mode ?? 'internal',
           input.external_reg_url ?? null,
+          participationType,
+          participationType === 'team' ? teamMinSize : 1,
+          participationType === 'team' ? teamMaxSize : 1,
+          isPaid,
+          feeAmount,
+          paymentQrUrl,
           input.is_featured ? 1 : 0
         )
         .run();
@@ -173,6 +191,12 @@ export async function handleEvents(request, env) {
       'status',
       'registration_mode',
       'external_reg_url',
+      'participation_type',
+      'team_min_size',
+      'team_max_size',
+      'is_paid',
+      'fee_amount',
+      'payment_qr_url',
       'is_featured',
     ];
 
@@ -180,22 +204,29 @@ export async function handleEvents(request, env) {
     const bindings = [];
 
     for (const f of allowed) {
-      if (input[f] !== undefined) {
+      if (Object.prototype.hasOwnProperty.call(input, f)) {
         fields.push(`${f} = ?`);
-        if (f === 'is_featured') {
+        if (f === 'is_featured' || f === 'is_paid') {
           bindings.push(input[f] ? 1 : 0);
-        } else if (f === 'max_seats') {
-          bindings.push(Number.parseInt(input[f], 10) || 0);
+        } else if (f === 'max_seats' || f === 'team_min_size' || f === 'team_max_size') {
+          bindings.push(Number.parseInt(input[f], 10) || (f === 'max_seats' ? 0 : 1));
+        } else if (f === 'fee_amount') {
+          bindings.push(Math.max(0, Number.parseFloat(input[f]) || 0));
+        } else if (f === 'payment_qr_url' || f === 'reg_deadline' || f === 'external_reg_url') {
+          bindings.push(String(input[f] ?? '').trim() || null);
         } else {
           bindings.push(input[f]);
         }
       }
     }
 
+    let newSpeakersJson = null;
     for (const jf of ['learn_points', 'schedule', 'speakers']) {
-      if (input[jf] !== undefined) {
+      if (Object.prototype.hasOwnProperty.call(input, jf)) {
+        const encoded = Array.isArray(input[jf]) ? JSON.stringify(input[jf]) : String(input[jf] ?? '[]');
         fields.push(`${jf} = ?`);
-        bindings.push(Array.isArray(input[jf]) ? JSON.stringify(input[jf]) : String(input[jf]));
+        bindings.push(encoded);
+        if (jf === 'speakers') newSpeakersJson = encoded;
       }
     }
 
@@ -207,10 +238,53 @@ export async function handleEvents(request, env) {
     bindings.push(id);
 
     try {
+      const prev = await env.DB.prepare(
+        'SELECT poster_url, payment_qr_url, speakers FROM events WHERE id = ? LIMIT 1'
+      )
+        .bind(id)
+        .first();
+
       await env.DB.prepare(`UPDATE events SET ${fields.join(', ')} WHERE id = ?`)
         .bind(...bindings)
         .run();
-      return jsonResponse(request, env, true, 'Event updated successfully');
+
+      const urlsToClean = [];
+      if (
+        Object.prototype.hasOwnProperty.call(input, 'poster_url') &&
+        prev?.poster_url &&
+        String(input.poster_url ?? '').trim() !== String(prev.poster_url).trim()
+      ) {
+        urlsToClean.push(prev.poster_url);
+      }
+      if (
+        Object.prototype.hasOwnProperty.call(input, 'payment_qr_url') &&
+        prev?.payment_qr_url &&
+        String(input.payment_qr_url ?? '').trim() !== String(prev.payment_qr_url).trim()
+      ) {
+        urlsToClean.push(prev.payment_qr_url);
+      }
+      if (newSpeakersJson !== null && prev?.speakers) {
+        const oldSpeakers = parseJsonArray(prev.speakers);
+        const newSpeakers = parseJsonArray(newSpeakersJson);
+        const newPhotos = new Set(newSpeakers.map((s) => String(s?.photo || '').trim()).filter(Boolean));
+        for (const sp of oldSpeakers) {
+          const oldPhoto = String(sp?.photo || '').trim();
+          if (oldPhoto && !newPhotos.has(oldPhoto)) urlsToClean.push(oldPhoto);
+        }
+      }
+
+      const cleanup = {};
+      for (const u of new Set(urlsToClean)) {
+        cleanup[u] = await deleteCloudinaryByUrl(u, env, env.DB);
+      }
+
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Event updated successfully',
+        Object.keys(cleanup).length ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }
@@ -226,14 +300,32 @@ export async function handleEvents(request, env) {
     }
 
     try {
-      const row = await env.DB.prepare('SELECT poster_url FROM events WHERE id = ? LIMIT 1')
+      const row = await env.DB.prepare(
+        'SELECT poster_url, payment_qr_url, speakers FROM events WHERE id = ? LIMIT 1'
+      )
         .bind(id)
         .first();
       await env.DB.prepare('DELETE FROM events WHERE id = ?').bind(id).run();
-      if (row?.poster_url) {
-        await deleteCloudinaryByUrl(row.poster_url, env);
+
+      const urlsToClean = [];
+      if (row?.poster_url) urlsToClean.push(row.poster_url);
+      if (row?.payment_qr_url) urlsToClean.push(row.payment_qr_url);
+      for (const sp of parseJsonArray(row?.speakers)) {
+        if (sp?.photo) urlsToClean.push(sp.photo);
       }
-      return jsonResponse(request, env, true, 'Event deleted successfully');
+
+      const cleanup = {};
+      for (const u of new Set(urlsToClean)) {
+        cleanup[u] = await deleteCloudinaryByUrl(u, env, env.DB);
+      }
+
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Event deleted successfully',
+        Object.keys(cleanup).length ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }

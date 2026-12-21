@@ -81,6 +81,10 @@ if ($method === 'PUT' || $method === 'PATCH') {
     if (!$pdo) sendJsonResponse(true, 'Updated (simulated)');
 
     try {
+        $prevStmt = $pdo->prepare("SELECT file_url FROM resources WHERE id = :id LIMIT 1");
+        $prevStmt->execute([':id' => $id]);
+        $prev = $prevStmt->fetch() ?: [];
+
         $allowedFields = ['title', 'category', 'resource_type', 'file_url', 'link_url', 'description', 'tags', 'is_featured'];
         $updates = [];
         $params = [':id' => $id];
@@ -90,14 +94,21 @@ if ($method === 'PUT' || $method === 'PATCH') {
                 if ($field === 'is_featured') {
                     $params[":$field"] = !empty($input[$field]) ? 1 : 0;
                 } else {
-                    $params[":$field"] = trim($input[$field]);
+                    $params[":$field"] = trim((string)$input[$field]);
                 }
             }
         }
         if (empty($updates)) sendJsonResponse(false, 'No fields to update', null, 400);
         $stmt = $pdo->prepare("UPDATE resources SET " . implode(', ', $updates) . " WHERE id = :id");
         $stmt->execute($params);
-        sendJsonResponse(true, 'Resource updated');
+
+        $cleanup = null;
+        if (array_key_exists('file_url', $input) && !empty($prev['file_url']) && trim((string)$input['file_url']) !== trim((string)$prev['file_url'])) {
+            require_once __DIR__ . '/../config/cloudinary.php';
+            $cleanup = Cloudinary::deleteByUrl($prev['file_url'], $pdo);
+        }
+
+        sendJsonResponse(true, 'Resource updated', $cleanup ? ['cloudinary_cleanup' => $cleanup] : null);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }
@@ -118,12 +129,13 @@ if ($method === 'DELETE') {
         $stmt = $pdo->prepare("DELETE FROM resources WHERE id = :id");
         $stmt->execute([':id' => $id]);
 
+        $cleanup = null;
         if (!empty($row['file_url'])) {
             require_once __DIR__ . '/../config/cloudinary.php';
-            Cloudinary::deleteByUrl($row['file_url']);
+            $cleanup = Cloudinary::deleteByUrl($row['file_url'], $pdo);
         }
 
-        sendJsonResponse(true, 'Resource deleted successfully');
+        sendJsonResponse(true, 'Resource deleted successfully', $cleanup ? ['cloudinary_cleanup' => $cleanup] : null);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }

@@ -8,6 +8,7 @@ import {
   handleMemberApplications,
   handleRegister,
   handleRegistrations,
+  handleUpiPayments,
 } from './routes/register.js';
 import {
   handleAchievements,
@@ -18,9 +19,11 @@ import {
 import {
   handleContact,
   handleDashboard,
+  handleEmailConfigStatus,
   handleSettings,
   handleStats,
   handleUpload,
+  handleUploadPaymentScreenshot,
 } from './routes/admin.js';
 
 async function handleHealth(request, env) {
@@ -56,6 +59,9 @@ async function handleHealth(request, env) {
       admin_dashboard: '/api/dashboard.php',
       admin_registrations: '/api/registrations.php',
       upload: '/api/upload.php',
+      upload_payment_screenshot: '/api/upload_payment_screenshot.php',
+      upi_payments: '/api/upi_payments.php',
+      email_config_status: '/api/email_config_status.php',
     },
   });
 }
@@ -79,6 +85,9 @@ const ROUTES = {
   '/api/settings.php': handleSettings,
   '/api/dashboard.php': handleDashboard,
   '/api/upload.php': handleUpload,
+  '/api/upload_payment_screenshot.php': handleUploadPaymentScreenshot,
+  '/api/upi_payments.php': handleUpiPayments,
+  '/api/email_config_status.php': handleEmailConfigStatus,
 };
 
 export default {

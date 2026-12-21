@@ -62,11 +62,25 @@ if ($method === 'POST' || $method === 'PUT') {
     if (!$pdo) sendJsonResponse(true, 'Settings updated (simulated)');
 
     try {
+        $oldQrUrl = null;
+        $newQrUrl = null;
         if (isset($input['settings']) && is_array($input['settings'])) {
+            if (array_key_exists('upi_qr_url', $input['settings'])) {
+                $oldStmt = $pdo->prepare("SELECT setting_value FROM site_settings WHERE setting_key = 'upi_qr_url' LIMIT 1");
+                $oldStmt->execute();
+                $oldQrUrl = $oldStmt->fetchColumn() ?: null;
+                $newQrUrl = trim((string)$input['settings']['upi_qr_url']);
+            }
             $stmt = $pdo->prepare("INSERT INTO site_settings (setting_key, setting_value) VALUES (:key, :val) ON DUPLICATE KEY UPDATE setting_value = :val");
             foreach ($input['settings'] as $k => $v) {
                 $stmt->execute([':key' => $k, ':val' => (string)$v]);
             }
+        }
+
+        $cleanup = null;
+        if ($oldQrUrl && $newQrUrl !== null && trim((string)$oldQrUrl) !== $newQrUrl) {
+            require_once __DIR__ . '/../config/cloudinary.php';
+            $cleanup = Cloudinary::deleteByUrl($oldQrUrl, $pdo);
         }
 
         if (isset($input['social_links']) && is_array($input['social_links'])) {
@@ -87,7 +101,7 @@ if ($method === 'POST' || $method === 'PUT') {
             }
         }
 
-        sendJsonResponse(true, 'Settings saved successfully');
+        sendJsonResponse(true, 'Settings saved successfully', $cleanup ? ['cloudinary_cleanup' => $cleanup] : null);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }

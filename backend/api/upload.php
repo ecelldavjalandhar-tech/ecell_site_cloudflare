@@ -23,7 +23,9 @@ if ($method === 'DELETE') {
         if ($publicId) {
             $res = Cloudinary::delete($publicId, $resourceType);
         } else {
-            $res = Cloudinary::deleteByUrl($url);
+            require_once __DIR__ . '/../config/database.php';
+            $pdo = Database::getInstance()->getConnection();
+            $res = Cloudinary::deleteByUrl($url, $pdo);
         }
         if (!$res['ok']) {
             sendJsonResponse(false, 'Cloudinary delete failed: ' . $res['result'], $res, 502);

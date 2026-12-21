@@ -50,7 +50,7 @@ if (!$pdo) {
 
 try {
     // 1. Verify Event Status
-    $stmt = $pdo->prepare("SELECT id, title, status, registration_mode, reg_deadline, max_seats, participation_type, team_min_size, team_max_size,
+    $stmt = $pdo->prepare("SELECT id, title, event_date, venue, status, registration_mode, reg_deadline, max_seats, participation_type, team_min_size, team_max_size,
                            (SELECT COALESCE(SUM(CASE WHEN events.participation_type = 'team' AND r.team_size IS NOT NULL THEN r.team_size ELSE 1 END), 0)
                             FROM event_registrations r WHERE r.event_id = events.id) as current_reg_count
                            FROM events WHERE id = :id LIMIT 1");

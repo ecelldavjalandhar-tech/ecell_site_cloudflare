@@ -32,6 +32,12 @@ CREATE TABLE IF NOT EXISTS events (
     status TEXT DEFAULT 'upcoming' CHECK (status IN ('upcoming', 'live', 'ongoing', 'past', 'cancelled')),
     registration_mode TEXT DEFAULT 'internal' CHECK (registration_mode IN ('internal', 'external', 'closed')),
     external_reg_url TEXT DEFAULT NULL,
+    participation_type TEXT DEFAULT 'individual' CHECK (participation_type IN ('individual', 'team')),
+    team_min_size INTEGER DEFAULT 1,
+    team_max_size INTEGER DEFAULT 1,
+    is_paid INTEGER DEFAULT 0,
+    fee_amount REAL NOT NULL DEFAULT 0,
+    payment_qr_url TEXT DEFAULT NULL,
     is_featured INTEGER DEFAULT 0,
     created_at TEXT DEFAULT (datetime('now')),
     updated_at TEXT DEFAULT (datetime('now'))
@@ -54,6 +60,12 @@ CREATE TABLE IF NOT EXISTS event_registrations (
     student_id TEXT DEFAULT NULL,
     linkedin_url TEXT DEFAULT NULL,
     startup_idea TEXT DEFAULT NULL,
+    team_name TEXT DEFAULT NULL,
+    team_size INTEGER DEFAULT NULL,
+    team_members_json TEXT DEFAULT NULL,
+    payment_order_id TEXT DEFAULT NULL,
+    payment_id TEXT DEFAULT NULL,
+    payment_status TEXT DEFAULT NULL,
     status TEXT DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'attended', 'cancelled')),
     registered_at TEXT DEFAULT (datetime('now')),
     FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
@@ -201,6 +213,31 @@ CREATE TABLE IF NOT EXISTS rate_limits (
     window_start INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS upi_payment_submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL,
+    full_name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    college TEXT DEFAULT NULL,
+    course TEXT DEFAULT NULL,
+    semester_year TEXT DEFAULT NULL,
+    team_name TEXT DEFAULT NULL,
+    team_size INTEGER DEFAULT NULL,
+    team_members_json TEXT DEFAULT NULL,
+    utr TEXT NOT NULL,
+    screenshot_url TEXT NOT NULL,
+    amount REAL NOT NULL DEFAULT 0,
+    status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    admin_note TEXT DEFAULT NULL,
+    submitted_at TEXT DEFAULT (datetime('now')),
+    reviewed_at TEXT DEFAULT NULL,
+    FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_upi_event ON upi_payment_submissions (event_id);
+CREATE INDEX IF NOT EXISTS idx_upi_status ON upi_payment_submissions (status);
+
 INSERT OR IGNORE INTO admins (username, email, password_hash, full_name, role) VALUES
 ('admin', 'ecelldavjalandhar@gmail.com', '$2y$10$t0foTLl0nD1dcIxruCNtLOZPwpY3Bs8QCEkazw.zs39xX.fIQm1EO', 'E-Cell Administrator', 'super_admin');
 
@@ -215,7 +252,11 @@ INSERT OR IGNORE INTO site_settings (setting_key, setting_value, description) VA
 ('instagram_url', 'https://instagram.com/ecell_dav_jalandhar', 'Instagram URL'),
 ('linkedin_url', 'https://linkedin.com/company/ecell-dav-jalandhar', 'LinkedIn Page URL'),
 ('youtube_url', 'https://youtube.com/@ecelldavjalandhar', 'YouTube Channel URL'),
-('enable_registrations', '1', 'Global Registration Switch');
+('enable_registrations', '1', 'Global Registration Switch'),
+('upi_id', '', 'Direct UPI ID'),
+('upi_qr_url', '', 'Direct UPI QR Code URL'),
+('upi_payee_name', 'E-Cell DAV Jalandhar', 'UPI Payee Name'),
+('payments_enabled', '1', 'Direct UPI Payments Switch');
 
 INSERT OR IGNORE INTO homepage_stats (stat_key, label, value_number, suffix, icon_name, display_order) VALUES
 ('events_conducted', 'Events Conducted', '20', '+', 'Calendar', 1),

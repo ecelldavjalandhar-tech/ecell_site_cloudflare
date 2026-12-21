@@ -78,6 +78,14 @@ export default function Register() {
   const handleScreenshotUpload = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setErrorMessage('Only JPG, PNG, or WEBP screenshots are allowed.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setErrorMessage('Screenshot exceeds 10MB limit.');
+      return;
+    }
     setUploadingScreenshot(true);
     const result = await api.uploadPaymentScreenshot(file);
     setUploadingScreenshot(false);

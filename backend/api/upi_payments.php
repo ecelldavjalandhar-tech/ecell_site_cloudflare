@@ -190,4 +190,32 @@ if ($method === 'PATCH' || $method === 'POST') {
     ]);
 }
 
+if ($method === 'DELETE') {
+    AuthToken::requireAdmin();
+    $input = getJsonInput();
+    $id = intval($_GET['id'] ?? ($input['id'] ?? 0));
+    if (!$id) {
+        sendJsonResponse(false, 'Payment submission ID is required.', null, 400);
+    }
+
+    try {
+        $find = $pdo->prepare("SELECT screenshot_url FROM upi_payment_submissions WHERE id = :id LIMIT 1");
+        $find->execute([':id' => $id]);
+        $row = $find->fetch();
+
+        $del = $pdo->prepare("DELETE FROM upi_payment_submissions WHERE id = :id");
+        $del->execute([':id' => $id]);
+
+        $cleanup = null;
+        if (!empty($row['screenshot_url'])) {
+            require_once __DIR__ . '/../config/cloudinary.php';
+            $cleanup = Cloudinary::deleteByUrl($row['screenshot_url'], $pdo);
+        }
+
+        sendJsonResponse(true, 'Payment submission deleted', $cleanup ? ['cloudinary_cleanup' => $cleanup] : null);
+    } catch (PDOException $e) {
+        sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
+    }
+}
+
 sendJsonResponse(false, 'Method not allowed', null, 405);

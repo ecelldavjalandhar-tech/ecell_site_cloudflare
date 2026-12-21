@@ -129,10 +129,85 @@ export function extractCloudinaryAsset(url, env) {
   return { public_id: publicId, resource_type: resourceType };
 }
 
+export function isProtectedPublicId(publicId) {
+  if (!publicId || typeof publicId !== 'string') return false;
+  const normalized = publicId.trim().replace(/^\/+/, '');
+  if (normalized.startsWith('ecell/seed/')) return true;
+  const brandAssets = new Set([
+    'ecell/logo',
+    'ecell/backdrop_night_image',
+    'ecell/backdrop_day_image',
+    'ecell/backdrop_night_video',
+    'ecell/backdrop_day_video',
+  ]);
+  return brandAssets.has(normalized);
+}
+
+export async function isUrlReferenced(db, url, env) {
+  if (!db || !url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+
+  const asset = extractCloudinaryAsset(trimmed, env);
+  const checks = [
+    ['SELECT COUNT(*) AS c FROM events WHERE poster_url = ? OR payment_qr_url = ?', [trimmed, trimmed]],
+    ['SELECT COUNT(*) AS c FROM team_members WHERE photo_url = ?', [trimmed]],
+    ['SELECT COUNT(*) AS c FROM gallery WHERE image_url = ?', [trimmed]],
+    ['SELECT COUNT(*) AS c FROM achievements WHERE image_url = ?', [trimmed]],
+    ['SELECT COUNT(*) AS c FROM resources WHERE file_url = ?', [trimmed]],
+    ['SELECT COUNT(*) AS c FROM upi_payment_submissions WHERE screenshot_url = ?', [trimmed]],
+    ["SELECT COUNT(*) AS c FROM site_settings WHERE setting_key = 'upi_qr_url' AND setting_value = ?", [trimmed]],
+  ];
+
+  for (const [sql, params] of checks) {
+    try {
+      const row = await db.prepare(sql).bind(...params).first();
+      if (Number(row?.c || 0) > 0) return true;
+    } catch {
+      // Ignore missing optional tables/columns during reference check
+    }
+  }
+
+  try {
+    const pattern = `%${asset ? asset.public_id : trimmed}%`;
+    const { results } = await db
+      .prepare('SELECT speakers FROM events WHERE speakers IS NOT NULL AND speakers LIKE ?')
+      .bind(pattern)
+      .all();
+    for (const row of results || []) {
+      let speakers = [];
+      try {
+        speakers = JSON.parse(row.speakers || '[]');
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(speakers)) continue;
+      for (const sp of speakers) {
+        const photo = String(sp?.photo || '').trim();
+        if (!photo) continue;
+        if (photo === trimmed) return true;
+        if (asset) {
+          const spAsset = extractCloudinaryAsset(photo, env);
+          if (spAsset && spAsset.public_id === asset.public_id && spAsset.resource_type === asset.resource_type) {
+            return true;
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  return false;
+}
+
 export async function deleteFromCloudinary(publicId, resourceType, env) {
   const cfg = getCloudinaryConfig(env);
   if (!cfg) throw new Error('Cloudinary is not configured on the server.');
-  if (!publicId) return { ok: false, result: 'missing public_id' };
+  if (!publicId) return { ok: true, result: 'skipped' };
+  if (isProtectedPublicId(publicId)) {
+    return { ok: true, result: 'skipped_protected' };
+  }
 
   const type = ['image', 'video', 'raw'].includes(resourceType) ? resourceType : 'image';
   const timestamp = Math.floor(Date.now() / 1000);
@@ -162,9 +237,16 @@ export async function deleteFromCloudinary(publicId, resourceType, env) {
   return { ok: result === 'ok' || result === 'not found', result };
 }
 
-export async function deleteCloudinaryByUrl(url, env) {
+export async function deleteCloudinaryByUrl(url, env, db = null) {
   const asset = extractCloudinaryAsset(url, env);
   if (!asset) return { ok: true, result: 'skipped' };
+  if (isProtectedPublicId(asset.public_id)) {
+    return { ok: true, result: 'skipped_protected' };
+  }
+  const targetDb = db || env?.DB || null;
+  if (targetDb && (await isUrlReferenced(targetDb, url, env))) {
+    return { ok: true, result: 'skipped_referenced' };
+  }
   try {
     return await deleteFromCloudinary(asset.public_id, asset.resource_type, env);
   } catch (err) {

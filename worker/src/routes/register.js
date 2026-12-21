@@ -5,6 +5,7 @@ import { csvResponse, isValidEmail, jsonResponse, readJsonBody } from '../lib/ht
 import { requireAdmin } from '../lib/auth.js';
 import { checkRateLimit } from '../lib/rateLimit.js';
 import { sendMailNotification } from '../lib/mailer.js';
+import { deleteCloudinaryByUrl } from '../lib/cloudinary.js';
 
 function randomFiveDigits() {
   const num = Math.floor(100 + Math.random() * 99900);
@@ -30,6 +31,11 @@ export async function handleRegister(request, env) {
   const studentId = String(input.student_id || '').trim();
   const linkedinUrl = String(input.linkedin_url || '').trim();
   const startupIdea = String(input.startup_idea || '').trim();
+  const teamName = String(input.team_name || '').trim();
+  const teamSize = Number.parseInt(input.team_size || '0', 10) || 0;
+  const teamMembersJson = Array.isArray(input.team_members)
+    ? JSON.stringify(input.team_members)
+    : String(input.team_members ?? '').trim() || null;
 
   if (!eventId || !fullName || !email || !phone || !college || !course || !semesterYear) {
     return jsonResponse(
@@ -49,7 +55,9 @@ export async function handleRegister(request, env) {
   try {
     const event = await env.DB.prepare(
       `SELECT id, title, event_date, venue, status, registration_mode, reg_deadline, max_seats,
-       (SELECT COUNT(*) FROM event_registrations WHERE event_id = events.id) AS current_reg_count
+       participation_type, team_min_size, team_max_size,
+       (SELECT COALESCE(SUM(CASE WHEN events.participation_type = 'team' AND r.team_size IS NOT NULL THEN r.team_size ELSE 1 END), 0)
+        FROM event_registrations r WHERE r.event_id = events.id) AS current_reg_count
        FROM events WHERE id = ? LIMIT 1`
     )
       .bind(eventId)
@@ -88,6 +96,21 @@ export async function handleRegister(request, env) {
       );
     }
 
+    if ((event.participation_type || 'individual') === 'team') {
+      const minSize = Number.parseInt(event.team_min_size ?? 1, 10) || 1;
+      const maxSize = Number.parseInt(event.team_max_size ?? minSize, 10) || minSize;
+      if (!teamName || teamSize < minSize || teamSize > maxSize) {
+        return jsonResponse(
+          request,
+          env,
+          false,
+          'Team name and team size within the allowed range are required.',
+          null,
+          400
+        );
+      }
+    }
+
     const existing = await env.DB.prepare(
       'SELECT id, reg_code FROM event_registrations WHERE event_id = ? AND email = ? LIMIT 1'
     )
@@ -115,8 +138,8 @@ export async function handleRegister(request, env) {
 
     await env.DB.prepare(
       `INSERT INTO event_registrations
-       (reg_code, event_id, full_name, email, phone, college, course, semester_year, student_id, linkedin_url, startup_idea, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`
+       (reg_code, event_id, full_name, email, phone, college, course, semester_year, student_id, linkedin_url, startup_idea, team_name, team_size, team_members_json, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`
     )
       .bind(
         regCode,
@@ -129,7 +152,10 @@ export async function handleRegister(request, env) {
         semesterYear,
         studentId,
         linkedinUrl,
-        startupIdea
+        startupIdea,
+        teamName || null,
+        teamSize || null,
+        teamMembersJson
       )
       .run();
 
@@ -506,6 +532,313 @@ export async function handleMemberApplications(request, env) {
     try {
       await env.DB.prepare('DELETE FROM member_applications WHERE id = ?').bind(id).run();
       return jsonResponse(request, env, true, 'Application removed successfully');
+    } catch (err) {
+      return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
+    }
+  }
+
+  return jsonResponse(request, env, false, 'Method not allowed', null, 405);
+}
+
+export async function handleUpiPayments(request, env) {
+  const url = new URL(request.url);
+  const method = request.method;
+
+  if (method === 'POST' && url.searchParams.has('submit')) {
+    const limited = await checkRateLimit(request, env, 5, 60);
+    if (limited) return limited;
+
+    const input = await readJsonBody(request);
+    const eventId = Number.parseInt(input.event_id || '0', 10);
+    const fullName = String(input.full_name || '').trim();
+    const email = String(input.email || '').trim();
+    const phone = String(input.phone || '').trim();
+    const utr = String(input.utr || '').trim();
+    const screenshotUrl = String(input.screenshot_url || '').trim();
+    const teamMembersJson = Array.isArray(input.team_members)
+      ? JSON.stringify(input.team_members)
+      : String(input.team_members ?? '').trim() || null;
+
+    if (!eventId || !fullName || !isValidEmail(email) || !phone || !utr || !screenshotUrl) {
+      return jsonResponse(
+        request,
+        env,
+        false,
+        'Event, participant details, UTR and payment screenshot are required.',
+        null,
+        400
+      );
+    }
+
+    try {
+      const event = await env.DB.prepare(
+        'SELECT id, title, is_paid, fee_amount FROM events WHERE id = ? AND is_paid = 1 LIMIT 1'
+      )
+        .bind(eventId)
+        .first();
+      if (!event) {
+        return jsonResponse(request, env, false, 'Paid event not found.', null, 404);
+      }
+
+      const dup = await env.DB.prepare(
+        'SELECT id, status FROM upi_payment_submissions WHERE event_id = ? AND (utr = ? OR email = ?) LIMIT 1'
+      )
+        .bind(eventId, utr, email)
+        .first();
+      if (dup) {
+        return jsonResponse(
+          request,
+          env,
+          false,
+          'A payment submission already exists for this email or UTR.',
+          null,
+          409
+        );
+      }
+
+      const res = await env.DB.prepare(
+        `INSERT INTO upi_payment_submissions
+         (event_id, full_name, email, phone, college, course, semester_year, team_name, team_size, team_members_json, utr, screenshot_url, amount, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
+      )
+        .bind(
+          eventId,
+          fullName,
+          email,
+          phone,
+          String(input.college || '').trim(),
+          String(input.course || '').trim(),
+          String(input.semester_year || '').trim(),
+          String(input.team_name || '').trim() || null,
+          Number.parseInt(input.team_size || '0', 10) || null,
+          teamMembersJson,
+          utr,
+          screenshotUrl,
+          Number.parseFloat(event.fee_amount) || 0
+        )
+        .run();
+
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Payment submitted for admin verification',
+        { id: res.meta?.last_row_id, status: 'pending', event_title: event.title },
+        201
+      );
+    } catch (err) {
+      return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
+    }
+  }
+
+  if (method === 'GET' && url.searchParams.has('status')) {
+    const eventId = Number.parseInt(url.searchParams.get('event_id') || '0', 10);
+    const email = String(url.searchParams.get('email') || '').trim();
+    if (!eventId || !isValidEmail(email)) {
+      return jsonResponse(
+        request,
+        env,
+        false,
+        'Event ID and participant email are required.',
+        null,
+        400
+      );
+    }
+
+    try {
+      const { results } = await env.DB.prepare(
+        `SELECT id, event_id, status, utr, amount, admin_note, submitted_at, reviewed_at
+         FROM upi_payment_submissions
+         WHERE event_id = ? AND email = ?
+         ORDER BY id DESC`
+      )
+        .bind(eventId, email)
+        .all();
+      return jsonResponse(request, env, true, 'Payment status retrieved', results || []);
+    } catch (err) {
+      return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
+    }
+  }
+
+  const auth = await requireAdmin(request, env);
+  if (auth.error) return auth.error;
+
+  if (method === 'GET') {
+    try {
+      const { results } = await env.DB.prepare(
+        `SELECT p.*, e.title AS event_title
+         FROM upi_payment_submissions p
+         LEFT JOIN events e ON e.id = p.event_id
+         ORDER BY p.submitted_at DESC, p.id DESC`
+      ).all();
+      return jsonResponse(request, env, true, 'Payment submissions retrieved', results || []);
+    } catch (err) {
+      return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
+    }
+  }
+
+  if (method === 'PATCH' || method === 'POST') {
+    const input = await readJsonBody(request);
+    const id = Number.parseInt(input.id || '0', 10);
+    const status = String(input.status || '').trim().toLowerCase();
+    const adminNote = String(input.admin_note || '').trim();
+
+    if (!id || !['pending', 'approved', 'rejected'].includes(status)) {
+      return jsonResponse(request, env, false, 'Valid submission ID and status are required.', null, 400);
+    }
+
+    try {
+      const payment = await env.DB.prepare(
+        'SELECT * FROM upi_payment_submissions WHERE id = ? LIMIT 1'
+      )
+        .bind(id)
+        .first();
+      if (!payment) {
+        return jsonResponse(request, env, false, 'Payment submission not found.', null, 404);
+      }
+
+      if (status === 'approved') {
+        const seat = await env.DB.prepare(
+          `SELECT max_seats,
+           (SELECT COALESCE(SUM(CASE WHEN events.participation_type = 'team' AND r.team_size IS NOT NULL THEN r.team_size ELSE 1 END), 0)
+            FROM event_registrations r WHERE r.event_id = events.id) AS used_seats
+           FROM events WHERE id = ? LIMIT 1`
+        )
+          .bind(payment.event_id)
+          .first();
+        const requiredSeats = Number(payment.team_size || 0) > 0 ? Number(payment.team_size) : 1;
+        if (
+          seat &&
+          Number(seat.max_seats) > 0 &&
+          Number(seat.used_seats) + requiredSeats > Number(seat.max_seats)
+        ) {
+          return jsonResponse(
+            request,
+            env,
+            false,
+            'There are not enough seats remaining for this submission.',
+            null,
+            409
+          );
+        }
+      }
+
+      const event =
+        (await env.DB.prepare(
+          'SELECT id, title, event_date, event_time, venue, fee_amount FROM events WHERE id = ? LIMIT 1'
+        )
+          .bind(payment.event_id)
+          .first()) || {};
+
+      const batch = [
+        env.DB.prepare(
+          "UPDATE upi_payment_submissions SET status = ?, admin_note = ?, reviewed_at = datetime('now') WHERE id = ?"
+        ).bind(status, adminNote, id),
+      ];
+
+      if (status === 'approved') {
+        const existing = await env.DB.prepare(
+          'SELECT id FROM event_registrations WHERE event_id = ? AND email = ? LIMIT 1'
+        )
+          .bind(payment.event_id, payment.email)
+          .first();
+        if (!existing) {
+          const code = `ECELL-${new Date().getFullYear()}-${randomFiveDigits()}`;
+          batch.push(
+            env.DB.prepare(
+              `INSERT INTO event_registrations
+               (reg_code, event_id, full_name, email, phone, college, course, semester_year, team_name, team_size, team_members_json, status, payment_order_id, payment_id, payment_status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, 'approved')`
+            ).bind(
+              code,
+              payment.event_id,
+              payment.full_name,
+              payment.email,
+              payment.phone,
+              payment.college || '',
+              payment.course || '',
+              payment.semester_year || '',
+              payment.team_name || null,
+              payment.team_size || null,
+              payment.team_members_json || null,
+              payment.utr,
+              payment.utr
+            )
+          );
+        }
+      }
+
+      await env.DB.batch(batch);
+
+      let emailSent = false;
+      if (status === 'approved') {
+        emailSent = await sendMailNotification(env, {
+          to: payment.email,
+          subject: `Payment Approved - ${event.title || 'E-Cell Event'}`,
+          body:
+            `Dear ${payment.full_name},\n\n` +
+            `Good news! Your payment has been approved and your registration is confirmed.\n\n` +
+            `Event: ${event.title || '-'}\n` +
+            `Date: ${event.event_date || '-'}\n` +
+            `Time: ${event.event_time || '-'}\n` +
+            `Venue: ${event.venue || '-'}\n` +
+            `Amount: Rs. ${(Number(payment.amount) || 0).toFixed(2)}\n` +
+            `UTR/Transaction ID: ${payment.utr}\n\n` +
+            `Please keep this email and UTR/Transaction ID for your records.\n\n` +
+            `Regards,\nE-Cell DAV College Jalandhar`,
+        });
+      } else if (status === 'rejected') {
+        emailSent = await sendMailNotification(env, {
+          to: payment.email,
+          subject: `Payment Needs Review - ${event.title || 'E-Cell Event'}`,
+          body:
+            `Dear ${payment.full_name},\n\n` +
+            `Your payment submission for "${event.title || 'the event'}" was rejected after review.\n` +
+            `UTR/Transaction ID: ${payment.utr}\n` +
+            (adminNote ? `Admin note: ${adminNote}\n` : '') +
+            `\nPlease contact the E-Cell team or submit a corrected payment proof.\n\n` +
+            `Regards,\nE-Cell DAV College Jalandhar`,
+        });
+      }
+
+      return jsonResponse(request, env, true, 'Payment status updated', {
+        id,
+        status,
+        email_sent: emailSent,
+        email: payment.email,
+      });
+    } catch (err) {
+      return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
+    }
+  }
+
+  if (method === 'DELETE') {
+    const input = await readJsonBody(request);
+    const id = Number.parseInt(url.searchParams.get('id') || input.id || '0', 10);
+    if (!id) {
+      return jsonResponse(request, env, false, 'Payment submission ID is required.', null, 400);
+    }
+
+    try {
+      const row = await env.DB.prepare(
+        'SELECT screenshot_url FROM upi_payment_submissions WHERE id = ? LIMIT 1'
+      )
+        .bind(id)
+        .first();
+      await env.DB.prepare('DELETE FROM upi_payment_submissions WHERE id = ?').bind(id).run();
+
+      let cleanup = null;
+      if (row?.screenshot_url) {
+        cleanup = await deleteCloudinaryByUrl(row.screenshot_url, env, env.DB);
+      }
+
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Payment submission deleted',
+        cleanup ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }

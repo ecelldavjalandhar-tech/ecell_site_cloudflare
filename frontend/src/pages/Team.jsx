@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Mail, Shield, Award, Users } from 'lucide-react';
+import { Mail, Shield, Award, Users, User } from 'lucide-react';
 import { InstagramIcon, LinkedInIcon } from '../components/SocialIcons';
 import { api } from '../services/api';
 import { defaultTeam } from '../data/defaultData';
@@ -8,13 +8,15 @@ export default function Team() {
   const [team, setTeam] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('ALL');
+  const [brokenImages, setBrokenImages] = useState({});
 
   const filterTabs = [
     { label: 'ALL', cat: 'All' },
-    { label: 'LEADERSHIP', cat: 'Core Team' },
+    { label: 'CORE TEAM', cat: 'Core Team' },
     { label: 'FACULTY & MENTORS', cat: 'Faculty / Mentors' },
     { label: 'TECHNICAL', cat: 'Technical Team' },
     { label: 'EVENTS', cat: 'Event Team' },
+    { label: 'PR TEAM', cat: 'PR Team' },
     { label: 'MARKETING & PR', cat: 'Marketing & PR' },
     { label: 'CREATIVE', cat: 'Creative Team' },
   ];
@@ -97,12 +99,17 @@ export default function Team() {
             
             {/* President / Leader Big Card (4 cols) */}
             <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm hover:shadow-md transition-shadow">
-              <div className="rounded-2xl overflow-hidden h-72 bg-slate-100">
-                <img
-                  src={leader.photo_url || `https://res.cloudinary.com/oxkdvezt/image/upload/f_auto,q_auto,w_600/v1797613538/ecell/seed/photo-1534528741775-53994a69daeb.jpg`}
-                  alt={leader.name}
-                  className="w-full h-full object-cover"
-                />
+              <div className="rounded-2xl overflow-hidden h-72 bg-slate-100 flex items-center justify-center">
+                {leader.photo_url && !brokenImages[leader.photo_url] ? (
+                  <img
+                    src={leader.photo_url}
+                    alt={leader.name}
+                    className="w-full h-full object-cover"
+                    onError={() => setBrokenImages(prev => ({ ...prev, [leader.photo_url]: true }))}
+                  />
+                ) : (
+                  <User className="w-20 h-20 text-slate-300" />
+                )}
               </div>
 
               <div className="space-y-1">
@@ -143,12 +150,17 @@ export default function Team() {
             <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {orderedOtherMembers.map((m) => (
                 <div key={m.id} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm hover:border-blue-300 hover:shadow-md transition-all">
-                  <div className="rounded-xl overflow-hidden h-44 bg-slate-100">
-                    <img
-                      src={m.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name)}`}
-                      alt={m.name}
-                      className="w-full h-full object-cover"
-                    />
+                  <div className="rounded-xl overflow-hidden h-44 bg-slate-100 flex items-center justify-center">
+                    {m.photo_url && !brokenImages[m.photo_url] ? (
+                      <img
+                        src={m.photo_url}
+                        alt={m.name}
+                        className="w-full h-full object-cover"
+                        onError={() => setBrokenImages(prev => ({ ...prev, [m.photo_url]: true }))}
+                      />
+                    ) : (
+                      <User className="w-14 h-14 text-slate-300" />
+                    )}
                   </div>
 
                   <div className="space-y-0.5">
@@ -189,12 +201,17 @@ export default function Team() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {filteredTeam.map((m) => (
               <div key={m.id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-sm hover:border-blue-300 hover:shadow-md transition-all">
-                <div className="rounded-xl overflow-hidden h-48 bg-slate-100">
-                  <img
-                    src={m.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name)}`}
-                    alt={m.name}
-                    className="w-full h-full object-cover"
-                  />
+                <div className="rounded-xl overflow-hidden h-48 bg-slate-100 flex items-center justify-center">
+                  {m.photo_url && !brokenImages[m.photo_url] ? (
+                    <img
+                      src={m.photo_url}
+                      alt={m.name}
+                      className="w-full h-full object-cover"
+                      onError={() => setBrokenImages(prev => ({ ...prev, [m.photo_url]: true }))}
+                    />
+                  ) : (
+                    <User className="w-14 h-14 text-slate-300" />
+                  )}
                 </div>
 
                 <div className="space-y-0.5">

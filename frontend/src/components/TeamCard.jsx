@@ -1,8 +1,9 @@
-import React from 'react';
-import { Mail, Award, Sparkles } from 'lucide-react';
+import React, { useState } from 'react';
+import { Mail, Award, Sparkles, User } from 'lucide-react';
 import { InstagramIcon, LinkedInIcon } from './SocialIcons';
 
 export default function TeamCard({ member }) {
+  const [imgError, setImgError] = useState(false);
   const isFaculty = member.category === 'Faculty / Mentors';
 
   return (
@@ -14,12 +15,19 @@ export default function TeamCard({ member }) {
         {/* Profile Image & Badges */}
         <div className="relative mb-5 flex justify-center">
           <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl overflow-hidden p-1 bg-gradient-to-tr from-primary/40 via-accent/30 to-purple-500/40 group-hover:from-accent group-hover:to-primary transition-all duration-300 shadow-glass">
-            <img
-              src={member.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name)}&background=08111F&color=38BDF8&size=256`}
-              alt={member.name}
-              className="w-full h-full object-cover rounded-[14px] grayscale group-hover:grayscale-0 transition-all duration-500"
-              loading="lazy"
-            />
+            {member.photo_url && !imgError ? (
+              <img
+                src={member.photo_url}
+                alt={member.name}
+                className="w-full h-full object-cover rounded-[14px] grayscale group-hover:grayscale-0 transition-all duration-500"
+                loading="lazy"
+                onError={() => setImgError(true)}
+              />
+            ) : (
+              <div className="w-full h-full rounded-[14px] bg-slate-900 flex items-center justify-center text-slate-500">
+                <User className="w-12 h-12" />
+              </div>
+            )}
           </div>
 
           {member.is_leadership == 1 && (

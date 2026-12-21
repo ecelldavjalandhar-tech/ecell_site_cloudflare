@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../config/cors.php';
 require_once __DIR__ . '/../config/cloudinary.php';
+require_once __DIR__ . '/../config/rate_limiter.php';
 
 initCors();
 
@@ -8,7 +9,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     sendJsonResponse(false, 'Method not allowed', null, 405);
 }
 
+rateLimit(RateLimiter::clientKey(), 10, 60); // 10 screenshot uploads per minute per IP
+
 if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+    $errCode = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
+    if ($errCode === UPLOAD_ERR_INI_SIZE || $errCode === UPLOAD_ERR_FORM_SIZE) {
+        $limit = ini_get('upload_max_filesize') ?: 'server limit';
+        sendJsonResponse(false, "Screenshot exceeds server upload limit ($limit). Please upload a smaller image.", null, 413);
+    }
     sendJsonResponse(false, 'Payment screenshot is required.', null, 400);
 }
 

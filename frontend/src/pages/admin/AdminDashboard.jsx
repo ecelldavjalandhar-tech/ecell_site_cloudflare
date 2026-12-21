@@ -6,7 +6,7 @@ import {
   BookOpen, MessageSquare, Settings, LogOut, Plus, Trash2, Edit3, 
   CheckCircle2, Download, Search, ExternalLink, RefreshCw, BarChart3, TrendingUp,
   UserCheck, FileText, X, Phone, Mail, GraduationCap, Upload, Camera, Sparkles,
-  Link2, Loader2, ImagePlus
+  Link2, Loader2, ImagePlus, User
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
@@ -53,6 +53,7 @@ export default function AdminDashboard() {
   const [uploadingTeamPhoto, setUploadingTeamPhoto] = useState(false);
   const [teamSearch, setTeamSearch] = useState('');
   const [teamCategoryFilter, setTeamCategoryFilter] = useState('All');
+  const [brokenTeamImages, setBrokenTeamImages] = useState({});
 
   // Event form
   const [eventForm, setEventForm] = useState({
@@ -122,10 +123,11 @@ export default function AdminDashboard() {
 
   // Resource form
   const [resourceForm, setResourceForm] = useState({
+    id: null,
     title: '',
     category: 'Startup',
     resource_type: 'PDF',
-    file_url: '#',
+    file_url: '',
     link_url: '',
     description: '',
     tags: ''
@@ -237,11 +239,18 @@ export default function AdminDashboard() {
     }
   };
 
+  const hasCleanupError = (res) => {
+    const cleanup = res?.data?.cloudinary_cleanup;
+    if (!cleanup) return false;
+    if (typeof cleanup.ok === 'boolean') return !cleanup.ok;
+    return Object.values(cleanup).some((entry) => entry && typeof entry.ok === 'boolean' && !entry.ok);
+  };
+
   const handleDeleteEvent = async (id) => {
     if (window.confirm('Delete this event?')) {
       const res = await api.deleteEvent(id);
       if (res.success) {
-        showToast('Event deleted');
+        showToast(hasCleanupError(res) ? 'Event deleted (Cloudinary cleanup failed)' : 'Event deleted');
         loadAllData();
       } else {
         showToast(res.message || 'Failed to delete event');
@@ -350,7 +359,7 @@ export default function AdminDashboard() {
     if (window.confirm(`Are you sure you want to delete ${name} from the team roster?`)) {
       const res = await api.deleteTeamMember(id);
       if (res.success) {
-        showToast('Team member deleted successfully');
+        showToast(hasCleanupError(res) ? 'Team member deleted (Cloudinary cleanup failed)' : 'Team member deleted successfully');
         loadAllData();
       } else {
         showToast(res.message || 'Failed to delete member');
@@ -406,7 +415,7 @@ export default function AdminDashboard() {
     if (window.confirm('Delete photo?')) {
       const res = await api.deleteGalleryItem(id);
       if (res.success) {
-        showToast(res.message || 'Photo removed');
+        showToast(hasCleanupError(res) ? 'Photo removed (Cloudinary cleanup failed)' : (res.message || 'Photo removed'));
         loadAllData();
       } else {
         showToast(res.message || 'Failed to delete photo');
@@ -492,7 +501,7 @@ export default function AdminDashboard() {
     if (window.confirm('Delete this achievement record?')) {
       const res = await api.deleteAchievement(id);
       if (res.success) {
-        showToast('Achievement record deleted');
+        showToast(hasCleanupError(res) ? 'Achievement deleted (Cloudinary cleanup failed)' : 'Achievement record deleted');
         loadAllData();
       } else {
         showToast(res.message || 'Failed to delete achievement');
@@ -515,9 +524,13 @@ export default function AdminDashboard() {
 
   const handleDeleteResource = async (id) => {
     if (window.confirm('Delete this resource?')) {
-      await api.deleteResource(id);
-      showToast('Resource removed');
-      loadAllData();
+      const res = await api.deleteResource(id);
+      if (res.success) {
+        showToast(hasCleanupError(res) ? 'Resource removed (Cloudinary cleanup failed)' : 'Resource removed');
+        loadAllData();
+      } else {
+        showToast(res.message || 'Failed to delete resource');
+      }
     }
   };
 
@@ -1365,6 +1378,7 @@ export default function AdminDashboard() {
                   <option value="Core Team">Core Team</option>
                   <option value="Faculty / Mentors">Faculty / Mentors</option>
                   <option value="Event Team">Event Team</option>
+                  <option value="PR Team">PR Team</option>
                   <option value="Marketing & PR">Marketing & PR</option>
                   <option value="Technical Team">Technical Team</option>
                   <option value="Creative Team">Creative Team</option>
@@ -1424,14 +1438,20 @@ export default function AdminDashboard() {
                   <div key={m.id} className="ui-card p-5 bg-white border border-slate-200 rounded-2xl flex flex-col justify-between gap-4 shadow-2xs hover:border-blue-300 transition-all group">
                     <div className="flex items-start gap-3.5">
                       <div className="relative shrink-0">
-                        <img
-                          src={m.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name)}`}
-                          alt={m.name}
-                          className="w-14 h-14 rounded-2xl object-cover border border-slate-100 shadow-2xs"
-                          onError={(e) => {
-                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name)}`;
-                          }}
-                        />
+                        {m.photo_url && !brokenTeamImages[m.photo_url] ? (
+                          <img
+                            src={m.photo_url}
+                            alt={m.name}
+                            className="w-14 h-14 rounded-2xl object-cover border border-slate-100 shadow-2xs"
+                            onError={() => {
+                              setBrokenTeamImages(prev => ({ ...prev, [m.photo_url]: true }));
+                            }}
+                          />
+                        ) : (
+                          <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shadow-2xs">
+                            <User className="w-7 h-7" />
+                          </div>
+                        )}
                         {Boolean(m.is_leadership) && (
                           <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-amber-400 text-slate-900 flex items-center justify-center text-[10px] font-black shadow-xs" title="Executive Leadership">
                             ★
@@ -1603,7 +1623,7 @@ export default function AdminDashboard() {
             <div className="flex justify-between items-center">
               <h3 className="font-display font-bold text-base text-slate-900">Resources & Toolkits</h3>
               <button onClick={() => {
-                setResourceForm({ title: '', category: 'Startup', resource_type: 'PDF', file_url: '#', link_url: '', description: '', tags: '' });
+                setResourceForm({ id: null, title: '', category: 'Startup', resource_type: 'PDF', file_url: '', link_url: '', description: '', tags: '' });
                 setModalType('resource');
               }} className="px-4 py-2 rounded-xl bg-primary-600 text-white text-xs font-bold hover:bg-primary-700 flex items-center gap-2">
                 <Plus className="w-4 h-4" /> Add Resource
@@ -1632,7 +1652,7 @@ export default function AdminDashboard() {
                       setResourceForm(r);
                       setModalType('resource');
                     }} className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100"><Edit3 className="w-3.5 h-3.5" /></button>
-                    <button onClick={() => { if (window.confirm('Delete this resource?')) { handleDeleteResource(r.id); showToast('Resource removed'); loadAllData(); }}} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100"><Trash2 className="w-3.5 h-3.5" /></button>
+                    <button onClick={() => handleDeleteResource(r.id)} className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100"><Trash2 className="w-3.5 h-3.5" /></button>
                   </div>
                 </div>
               ))}
@@ -1744,6 +1764,14 @@ export default function AdminDashboard() {
                   <input type="file" accept="image/png,image/jpeg,image/webp" onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
+                    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                      showToast('Please select a valid image file (JPG, PNG, WEBP)');
+                      return;
+                    }
+                    if (file.size > 5 * 1024 * 1024) {
+                      showToast('Image size exceeds 5MB limit');
+                      return;
+                    }
                     const result = await api.uploadImage(file);
                     if (result.success) setUpiAdmin({...upiAdmin, upi_qr_url: result.url});
                     else showToast(result.message || 'QR upload failed');
@@ -1903,11 +1931,7 @@ export default function AdminDashboard() {
                   {eventForm.poster_url && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        const urlToDelete = eventForm.poster_url;
-                        setEventForm({ ...eventForm, poster_url: '' });
-                        try { await api.deleteUploadedImage(urlToDelete); } catch {}
-                      }}
+                      onClick={() => setEventForm({ ...eventForm, poster_url: '' })}
                       className="text-[11px] font-bold text-rose-600 hover:underline"
                     >
                       Clear Image
@@ -2119,6 +2143,14 @@ export default function AdminDashboard() {
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
+                            if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                              showToast('Please select a valid image file (JPG, PNG, WEBP)');
+                              return;
+                            }
+                            if (file.size > 5 * 1024 * 1024) {
+                              showToast('Image size exceeds 5MB limit');
+                              return;
+                            }
                             setUploadingEventQr(true);
                             const result = await api.uploadImage(file);
                             setUploadingEventQr(false);
@@ -2314,11 +2346,7 @@ export default function AdminDashboard() {
                   {achieveForm.image_url && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        const urlToDelete = achieveForm.image_url;
-                        setAchieveForm({ ...achieveForm, image_url: '' });
-                        try { await api.deleteUploadedImage(urlToDelete); } catch {}
-                      }}
+                      onClick={() => setAchieveForm({ ...achieveForm, image_url: '' })}
                       className="text-[11px] font-bold text-rose-600 hover:underline"
                     >
                       Clear Image
@@ -2542,11 +2570,7 @@ export default function AdminDashboard() {
                   {teamForm.photo_url && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        const urlToDelete = teamForm.photo_url;
-                        setTeamForm({ ...teamForm, photo_url: '' });
-                        try { await api.deleteUploadedImage(urlToDelete); } catch {}
-                      }}
+                      onClick={() => setTeamForm({ ...teamForm, photo_url: '' })}
                       className="text-[11px] font-bold text-rose-600 hover:underline"
                     >
                       Clear Photo
@@ -2557,14 +2581,20 @@ export default function AdminDashboard() {
                 {/* Live Avatar Preview */}
                 <div className="flex items-center gap-4 p-3 bg-white rounded-xl border border-slate-200/80 shadow-2xs">
                   <div className="relative shrink-0">
-                    <img
-                      src={teamForm.photo_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(teamForm.name || 'Member')}&background=0284c7&color=fff`}
-                      alt="Avatar Preview"
-                      className="w-16 h-16 rounded-2xl object-cover border-2 border-blue-500/20 shadow-xs"
-                      onError={(e) => {
-                        e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(teamForm.name || 'Member')}`;
-                      }}
-                    />
+                    {teamForm.photo_url && !brokenTeamImages[teamForm.photo_url] ? (
+                      <img
+                        src={teamForm.photo_url}
+                        alt="Avatar Preview"
+                        className="w-16 h-16 rounded-2xl object-cover border-2 border-blue-500/20 shadow-xs"
+                        onError={() => {
+                          setBrokenTeamImages(prev => ({ ...prev, [teamForm.photo_url]: true }));
+                        }}
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-2xl bg-slate-100 border-2 border-slate-200 flex items-center justify-center text-slate-400 shadow-xs">
+                        <User className="w-8 h-8" />
+                      </div>
+                    )}
                     {Boolean(teamForm.is_leadership) && (
                       <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-slate-900 flex items-center justify-center text-[9px] font-black shadow-xs">
                         ★
@@ -2579,71 +2609,29 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                {/* Upload Buttons */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 mb-1 block">Upload from Device:</label>
-                    <label className={`w-full py-2.5 px-3 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-blue-700 font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-2xs ${uploadingTeamPhoto ? 'opacity-60 cursor-not-allowed' : ''}`}>
-                      {uploadingTeamPhoto ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                          <span>Uploading Photo...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Upload className="w-4 h-4 text-blue-600" />
-                          <span>Choose Headshot (JPG/PNG)</span>
-                        </>
-                      )}
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/gif"
-                        disabled={uploadingTeamPhoto}
-                        onChange={handleTeamFileUpload}
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 mb-1 block">Or Direct Photo URL:</label>
-                    <div className="relative">
-                      <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
-                      <input
-                        type="url"
-                        placeholder="https://res.cloudinary.com/oxkdvezt/image/upload/..."
-                        value={teamForm.photo_url}
-                        onChange={(e) => setTeamForm({ ...teamForm, photo_url: e.target.value })}
-                        className="w-full pl-8 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs shadow-2xs"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Quick Presets */}
-                <div className="space-y-1.5 pt-1">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
-                    Quick Preset Avatars:
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      { label: '👔 Executive Head', url: 'https://res.cloudinary.com/oxkdvezt/image/upload/f_auto,q_auto,w_600/v1797613538/ecell/seed/photo-1534528741775-53994a69daeb.jpg' },
-                      { label: '👨‍💼 Co-President', url: 'https://res.cloudinary.com/oxkdvezt/image/upload/f_auto,q_auto,w_600/v1797613513/ecell/seed/photo-1507003211169-0a1dd7228f2d.jpg' },
-                      { label: '👩‍💻 Tech Lead', url: 'https://res.cloudinary.com/oxkdvezt/image/upload/f_auto,q_auto,w_600/v1797613507/ecell/seed/photo-1494790108377-be9c29b29330.jpg' },
-                      { label: '🎯 Operations Lead', url: 'https://res.cloudinary.com/oxkdvezt/image/upload/f_auto,q_auto,w_600/v1797613518/ecell/seed/photo-1517841905240-472988babdf9.jpg' },
-                      { label: '📈 Marketing Lead', url: 'https://res.cloudinary.com/oxkdvezt/image/upload/f_auto,q_auto,w_600/v1797613504/ecell/seed/photo-1492562080023-ab3db95bfbce.jpg' },
-                      { label: '🎓 Faculty Advisor', url: 'https://res.cloudinary.com/oxkdvezt/image/upload/f_auto,q_auto,w_600/v1797613552/ecell/seed/photo-1573496359142-b8d87734a5a2.jpg' }
-                    ].map((preset, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setTeamForm({ ...teamForm, photo_url: preset.url })}
-                        className="px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 border border-slate-200 text-[10px] font-semibold text-slate-600 transition-colors shadow-2xs"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
+                {/* Upload Button */}
+                <div className="pt-1">
+                  <label className="text-[11px] font-bold text-slate-600 mb-1 block">Upload from Device:</label>
+                  <label className={`w-full py-2.5 px-3 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100/70 text-blue-700 font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-2xs ${uploadingTeamPhoto ? 'opacity-60 cursor-not-allowed' : ''}`}>
+                    {uploadingTeamPhoto ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                        <span>Uploading Photo...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4 text-blue-600" />
+                        <span>Choose Headshot (JPG/PNG)</span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      disabled={uploadingTeamPhoto}
+                      onChange={handleTeamFileUpload}
+                      className="hidden"
+                    />
+                  </label>
                 </div>
               </div>
 
@@ -2671,6 +2659,7 @@ export default function AdminDashboard() {
                     <option value="Core Team">Core Team</option>
                     <option value="Faculty / Mentors">Faculty / Mentors</option>
                     <option value="Event Team">Event Team</option>
+                    <option value="PR Team">PR Team</option>
                     <option value="Marketing & PR">Marketing & PR</option>
                     <option value="Technical Team">Technical Team</option>
                     <option value="Creative Team">Creative Team</option>

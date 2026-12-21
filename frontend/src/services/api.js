@@ -89,7 +89,7 @@ export const api = {
   async getEvents(filters = {}) {
     const query = new URLSearchParams(filters).toString();
     const res = await request(`/api/events.php?${query}`);
-    if (res.success && Array.isArray(res.data) && res.data.length > 0) return res.data;
+    if (res.success && Array.isArray(res.data)) return res.data;
     
     let local = getLocalData('events', defaultEvents);
     if (filters.category && filters.category !== 'All') {
@@ -173,7 +173,7 @@ export const api = {
   async getTeam(filters = {}) {
     const query = new URLSearchParams(filters).toString();
     const res = await request(`/api/team.php?${query}`);
-    if (res.success && Array.isArray(res.data) && res.data.length > 0) return res.data;
+    if (res.success && Array.isArray(res.data)) return res.data;
     let local = getLocalData('team', defaultTeam);
     if (filters.category && filters.category !== 'All') {
       local = local.filter(m => m.category === filters.category);
@@ -201,7 +201,7 @@ export const api = {
   async getGallery(filters = {}) {
     const query = new URLSearchParams(filters).toString();
     const res = await request(`/api/gallery.php?${query}`);
-    if (res.success && Array.isArray(res.data) && res.data.length > 0) return res.data;
+    if (res.success && Array.isArray(res.data)) return res.data;
     let local = getLocalData('gallery', defaultGallery);
     if (filters.category && filters.category !== 'All') {
       local = local.filter(g => g.category === filters.category);
@@ -222,7 +222,7 @@ export const api = {
   // Achievements
   async getAchievements() {
     const res = await request('/api/achievements.php');
-    if (res.success && Array.isArray(res.data) && res.data.length > 0) return res.data;
+    if (res.success && Array.isArray(res.data)) return res.data;
     return getLocalData('achievements', defaultAchievements);
   },
 
@@ -242,7 +242,7 @@ export const api = {
   async getResources(filters = {}) {
     const query = new URLSearchParams(filters).toString();
     const res = await request(`/api/resources.php?${query}`);
-    if (res.success && Array.isArray(res.data) && res.data.length > 0) return res.data;
+    if (res.success && Array.isArray(res.data)) return res.data;
     let local = getLocalData('resources', defaultResources);
     if (filters.category && filters.category !== 'All') {
       local = local.filter(r => r.category === filters.category);
@@ -251,7 +251,10 @@ export const api = {
   },
 
   async saveResource(data) {
-    const res = await request('/api/resources.php', { method: 'POST', body: JSON.stringify(data) });
+    const isEdit = !!data.id;
+    const url = isEdit ? `/api/resources.php?id=${data.id}` : '/api/resources.php';
+    const method = isEdit ? 'PUT' : 'POST';
+    const res = await request(url, { method, body: JSON.stringify(data) });
     return res;
   },
 
@@ -266,7 +269,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(formData)
     });
-    if (!res.success) {
+    if (!res.success && res.isOffline) {
       const msgs = getLocalData('messages', []);
       msgs.unshift({ ...formData, id: Date.now(), is_read: 0, replied: 0, created_at: new Date().toISOString() });
       setLocalData('messages', msgs);
@@ -288,7 +291,7 @@ export const api = {
 
   async updateMessageStatus(id, data) {
     const res = await request(`/api/contact.php?id=${id}`, { method: 'PATCH', body: JSON.stringify(data) });
-    if (!res.success) {
+    if (!res.success && res.isOffline) {
       const list = getLocalData('messages', []);
       setLocalData('messages', list.map(m => m.id === id ? { ...m, ...data } : m));
       return { success: true };
@@ -298,7 +301,7 @@ export const api = {
 
   async deleteMessage(id) {
     const res = await request(`/api/contact.php?id=${id}`, { method: 'DELETE' });
-    if (!res.success) {
+    if (!res.success && res.isOffline) {
       setLocalData('messages', getLocalData('messages', []).filter(m => m.id !== id));
       return { success: true };
     }
@@ -460,10 +463,14 @@ export const api = {
   },
 
   async deleteUploadedImage(target) {
-    const body = typeof target === 'string' ? { url: target } : target;
-    return request('/api/upload.php', {
+    const payload = typeof target === 'string' ? { url: target } : target;
+    const params = new URLSearchParams();
+    if (payload?.url) params.set('url', payload.url);
+    if (payload?.public_id) params.set('public_id', payload.public_id);
+    if (payload?.resource_type) params.set('resource_type', payload.resource_type);
+    return request(`/api/upload.php?${params.toString()}`, {
       method: 'DELETE',
-      body: JSON.stringify(body)
+      body: JSON.stringify(payload)
     });
   },
 

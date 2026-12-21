@@ -104,12 +104,16 @@ if ($method === 'PUT' || $method === 'PATCH') {
     if (!$pdo) sendJsonResponse(true, 'Member updated (simulated)');
 
     try {
+        $prevStmt = $pdo->prepare("SELECT photo_url FROM team_members WHERE id = :id LIMIT 1");
+        $prevStmt->execute([':id' => $id]);
+        $prev = $prevStmt->fetch() ?: [];
+
         $fields = [];
         $params = [':id' => $id];
         $allowed = ['name', 'designation', 'department', 'category', 'is_leadership', 'bio', 'photo_url', 'linkedin_url', 'instagram_url', 'email', 'display_order', 'is_active'];
 
         foreach ($allowed as $f) {
-            if (isset($input[$f])) {
+            if (array_key_exists($f, $input)) {
                 $fields[] = "`$f` = :$f";
                 $params[":$f"] = $input[$f];
             }
@@ -121,7 +125,13 @@ if ($method === 'PUT' || $method === 'PATCH') {
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
 
-        sendJsonResponse(true, 'Team member updated successfully');
+        $cleanup = null;
+        if (array_key_exists('photo_url', $input) && !empty($prev['photo_url']) && trim((string)$input['photo_url']) !== trim((string)$prev['photo_url'])) {
+            require_once __DIR__ . '/../config/cloudinary.php';
+            $cleanup = Cloudinary::deleteByUrl($prev['photo_url'], $pdo);
+        }
+
+        sendJsonResponse(true, 'Team member updated successfully', $cleanup ? ['cloudinary_cleanup' => $cleanup] : null);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }
@@ -143,12 +153,13 @@ if ($method === 'DELETE') {
         $stmt = $pdo->prepare("DELETE FROM team_members WHERE id = :id");
         $stmt->execute([':id' => $id]);
 
+        $cleanup = null;
         if (!empty($row['photo_url'])) {
             require_once __DIR__ . '/../config/cloudinary.php';
-            Cloudinary::deleteByUrl($row['photo_url']);
+            $cleanup = Cloudinary::deleteByUrl($row['photo_url'], $pdo);
         }
 
-        sendJsonResponse(true, 'Team member deleted successfully');
+        sendJsonResponse(true, 'Team member deleted successfully', $cleanup ? ['cloudinary_cleanup' => $cleanup] : null);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }

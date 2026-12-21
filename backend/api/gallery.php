@@ -81,6 +81,10 @@ if ($method === 'PUT' || $method === 'PATCH') {
     if (!$pdo) sendJsonResponse(true, 'Updated (simulated)');
 
     try {
+        $prevStmt = $pdo->prepare("SELECT image_url FROM gallery WHERE id = :id LIMIT 1");
+        $prevStmt->execute([':id' => $id]);
+        $prev = $prevStmt->fetch() ?: [];
+
         $allowedFields = ['title', 'category', 'image_url', 'event_name', 'caption', 'is_featured', 'display_order'];
         $updates = [];
         $params = [':id' => $id];
@@ -90,14 +94,21 @@ if ($method === 'PUT' || $method === 'PATCH') {
                 if ($field === 'is_featured') {
                     $params[":$field"] = !empty($input[$field]) ? 1 : 0;
                 } else {
-                    $params[":$field"] = trim($input[$field]);
+                    $params[":$field"] = trim((string)$input[$field]);
                 }
             }
         }
         if (empty($updates)) sendJsonResponse(false, 'No fields to update', null, 400);
         $stmt = $pdo->prepare("UPDATE gallery SET " . implode(', ', $updates) . " WHERE id = :id");
         $stmt->execute($params);
-        sendJsonResponse(true, 'Gallery item updated');
+
+        $cleanup = null;
+        if (array_key_exists('image_url', $input) && !empty($prev['image_url']) && trim((string)$input['image_url']) !== trim((string)$prev['image_url'])) {
+            require_once __DIR__ . '/../config/cloudinary.php';
+            $cleanup = Cloudinary::deleteByUrl($prev['image_url'], $pdo);
+        }
+
+        sendJsonResponse(true, 'Gallery item updated', $cleanup ? ['cloudinary_cleanup' => $cleanup] : null);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }
@@ -118,12 +129,13 @@ if ($method === 'DELETE') {
         $stmt = $pdo->prepare("DELETE FROM gallery WHERE id = :id");
         $stmt->execute([':id' => $id]);
 
+        $cleanup = null;
         if (!empty($row['image_url'])) {
             require_once __DIR__ . '/../config/cloudinary.php';
-            Cloudinary::deleteByUrl($row['image_url']);
+            $cleanup = Cloudinary::deleteByUrl($row['image_url'], $pdo);
         }
 
-        sendJsonResponse(true, 'Gallery item removed');
+        sendJsonResponse(true, 'Gallery item removed', $cleanup ? ['cloudinary_cleanup' => $cleanup] : null);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }

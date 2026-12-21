@@ -94,7 +94,7 @@ export async function handleTeam(request, env) {
     const fields = [];
     const bindings = [];
     for (const f of allowed) {
-      if (input[f] !== undefined) {
+      if (Object.prototype.hasOwnProperty.call(input, f)) {
         fields.push(`${f} = ?`);
         if (f === 'is_leadership' || f === 'is_active') {
           bindings.push(input[f] ? 1 : 0);
@@ -111,10 +111,29 @@ export async function handleTeam(request, env) {
     bindings.push(id);
 
     try {
+      const prev = await env.DB.prepare('SELECT photo_url FROM team_members WHERE id = ? LIMIT 1')
+        .bind(id)
+        .first();
       await env.DB.prepare(`UPDATE team_members SET ${fields.join(', ')} WHERE id = ?`)
         .bind(...bindings)
         .run();
-      return jsonResponse(request, env, true, 'Team member updated successfully');
+
+      let cleanup = null;
+      if (
+        Object.prototype.hasOwnProperty.call(input, 'photo_url') &&
+        prev?.photo_url &&
+        String(input.photo_url ?? '').trim() !== String(prev.photo_url).trim()
+      ) {
+        cleanup = await deleteCloudinaryByUrl(prev.photo_url, env, env.DB);
+      }
+
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Team member updated successfully',
+        cleanup ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }
@@ -132,10 +151,17 @@ export async function handleTeam(request, env) {
         .bind(id)
         .first();
       await env.DB.prepare('DELETE FROM team_members WHERE id = ?').bind(id).run();
+      let cleanup = null;
       if (row?.photo_url) {
-        await deleteCloudinaryByUrl(row.photo_url, env);
+        cleanup = await deleteCloudinaryByUrl(row.photo_url, env, env.DB);
       }
-      return jsonResponse(request, env, true, 'Team member deleted successfully');
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Team member deleted successfully',
+        cleanup ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }
@@ -228,10 +254,29 @@ export async function handleGallery(request, env) {
     bindings.push(id);
 
     try {
+      const prev = await env.DB.prepare('SELECT image_url FROM gallery WHERE id = ? LIMIT 1')
+        .bind(id)
+        .first();
       await env.DB.prepare(`UPDATE gallery SET ${updates.join(', ')} WHERE id = ?`)
         .bind(...bindings)
         .run();
-      return jsonResponse(request, env, true, 'Gallery item updated');
+
+      let cleanup = null;
+      if (
+        Object.prototype.hasOwnProperty.call(input, 'image_url') &&
+        prev?.image_url &&
+        String(input.image_url ?? '').trim() !== String(prev.image_url).trim()
+      ) {
+        cleanup = await deleteCloudinaryByUrl(prev.image_url, env, env.DB);
+      }
+
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Gallery item updated',
+        cleanup ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }
@@ -249,10 +294,17 @@ export async function handleGallery(request, env) {
         .bind(id)
         .first();
       await env.DB.prepare('DELETE FROM gallery WHERE id = ?').bind(id).run();
+      let cleanup = null;
       if (row?.image_url) {
-        await deleteCloudinaryByUrl(row.image_url, env);
+        cleanup = await deleteCloudinaryByUrl(row.image_url, env, env.DB);
       }
-      return jsonResponse(request, env, true, 'Gallery item removed');
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Gallery item removed',
+        cleanup ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }
@@ -298,6 +350,9 @@ export async function handleAchievements(request, env) {
 
     try {
       if (id > 0) {
+        const prev = await env.DB.prepare('SELECT image_url FROM achievements WHERE id = ? LIMIT 1')
+          .bind(id)
+          .first();
         await env.DB.prepare(
           `UPDATE achievements
            SET title = ?, description = ?, achievement_date = ?, category = ?, image_url = ?, proof_link = ?, is_featured = ?, display_order = ?, updated_at = datetime('now')
@@ -305,7 +360,15 @@ export async function handleAchievements(request, env) {
         )
           .bind(title, description, achievementDate, category, imageUrl, proofLink, isFeatured, displayOrder, id)
           .run();
-        return jsonResponse(request, env, true, 'Achievement updated successfully', { id });
+
+        let cleanup = null;
+        if (prev?.image_url && imageUrl !== String(prev.image_url).trim()) {
+          cleanup = await deleteCloudinaryByUrl(prev.image_url, env, env.DB);
+        }
+
+        const respData = { id };
+        if (cleanup) respData.cloudinary_cleanup = cleanup;
+        return jsonResponse(request, env, true, 'Achievement updated successfully', respData);
       }
 
       const res = await env.DB.prepare(
@@ -334,10 +397,17 @@ export async function handleAchievements(request, env) {
         .bind(id)
         .first();
       await env.DB.prepare('DELETE FROM achievements WHERE id = ?').bind(id).run();
+      let cleanup = null;
       if (row?.image_url) {
-        await deleteCloudinaryByUrl(row.image_url, env);
+        cleanup = await deleteCloudinaryByUrl(row.image_url, env, env.DB);
       }
-      return jsonResponse(request, env, true, 'Achievement deleted successfully');
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Achievement deleted successfully',
+        cleanup ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }
@@ -434,10 +504,29 @@ export async function handleResources(request, env) {
     bindings.push(id);
 
     try {
+      const prev = await env.DB.prepare('SELECT file_url FROM resources WHERE id = ? LIMIT 1')
+        .bind(id)
+        .first();
       await env.DB.prepare(`UPDATE resources SET ${updates.join(', ')} WHERE id = ?`)
         .bind(...bindings)
         .run();
-      return jsonResponse(request, env, true, 'Resource updated');
+
+      let cleanup = null;
+      if (
+        Object.prototype.hasOwnProperty.call(input, 'file_url') &&
+        prev?.file_url &&
+        String(input.file_url ?? '').trim() !== String(prev.file_url).trim()
+      ) {
+        cleanup = await deleteCloudinaryByUrl(prev.file_url, env, env.DB);
+      }
+
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Resource updated',
+        cleanup ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }
@@ -455,10 +544,17 @@ export async function handleResources(request, env) {
         .bind(id)
         .first();
       await env.DB.prepare('DELETE FROM resources WHERE id = ?').bind(id).run();
+      let cleanup = null;
       if (row?.file_url) {
-        await deleteCloudinaryByUrl(row.file_url, env);
+        cleanup = await deleteCloudinaryByUrl(row.file_url, env, env.DB);
       }
-      return jsonResponse(request, env, true, 'Resource deleted successfully');
+      return jsonResponse(
+        request,
+        env,
+        true,
+        'Resource deleted successfully',
+        cleanup ? { cloudinary_cleanup: cleanup } : null
+      );
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }

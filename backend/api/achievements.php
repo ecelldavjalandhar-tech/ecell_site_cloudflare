@@ -43,6 +43,10 @@ if ($method === 'POST' || $method === 'PUT') {
 
     try {
         if ($id > 0) {
+            $prevStmt = $pdo->prepare("SELECT image_url FROM achievements WHERE id = :id LIMIT 1");
+            $prevStmt->execute([':id' => $id]);
+            $prev = $prevStmt->fetch() ?: [];
+
             $stmt = $pdo->prepare("UPDATE achievements SET title = :title, description = :description, achievement_date = :achievement_date, category = :category, image_url = :image_url, proof_link = :proof_link, is_featured = :is_featured, display_order = :display_order WHERE id = :id");
             $stmt->execute([
                 ':id' => $id,
@@ -55,7 +59,16 @@ if ($method === 'POST' || $method === 'PUT') {
                 ':is_featured' => $is_featured,
                 ':display_order' => $display_order
             ]);
-            sendJsonResponse(true, 'Achievement updated successfully', ['id' => $id]);
+
+            $cleanup = null;
+            if (!empty($prev['image_url']) && $image_url !== trim((string)$prev['image_url'])) {
+                require_once __DIR__ . '/../config/cloudinary.php';
+                $cleanup = Cloudinary::deleteByUrl($prev['image_url'], $pdo);
+            }
+
+            $respData = ['id' => $id];
+            if ($cleanup) $respData['cloudinary_cleanup'] = $cleanup;
+            sendJsonResponse(true, 'Achievement updated successfully', $respData);
         } else {
             $stmt = $pdo->prepare("INSERT INTO achievements (title, description, achievement_date, category, image_url, proof_link, is_featured, display_order) VALUES (:title, :description, :achievement_date, :category, :image_url, :proof_link, :is_featured, :display_order)");
             $stmt->execute([
@@ -90,12 +103,13 @@ if ($method === 'DELETE') {
         $stmt = $pdo->prepare("DELETE FROM achievements WHERE id = :id");
         $stmt->execute([':id' => $id]);
 
+        $cleanup = null;
         if (!empty($row['image_url'])) {
             require_once __DIR__ . '/../config/cloudinary.php';
-            Cloudinary::deleteByUrl($row['image_url']);
+            $cleanup = Cloudinary::deleteByUrl($row['image_url'], $pdo);
         }
 
-        sendJsonResponse(true, 'Achievement deleted successfully');
+        sendJsonResponse(true, 'Achievement deleted successfully', $cleanup ? ['cloudinary_cleanup' => $cleanup] : null);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }
