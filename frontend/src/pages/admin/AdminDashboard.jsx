@@ -30,6 +30,13 @@ export default function AdminDashboard() {
   const [messages, setMessages] = useState([]);
   const [stats, setStats] = useState([]);
   const [settings, setSettings] = useState({});
+  const [upiPayments, setUpiPayments] = useState([]);
+  const [upiAdmin, setUpiAdmin] = useState({
+    upi_id: '',
+    upi_qr_url: '',
+    upi_payee_name: 'E-Cell DAV Jalandhar',
+    payments_enabled: '1'
+  });
 
   // Modals & Filters
   const [modalType, setModalType] = useState(null);
@@ -40,6 +47,7 @@ export default function AdminDashboard() {
   const [appStatusFilter, setAppStatusFilter] = useState('All');
   const [selectedApp, setSelectedApp] = useState(null);
   const [uploadingPoster, setUploadingPoster] = useState(false);
+  const [uploadingEventQr, setUploadingEventQr] = useState(false);
   const [uploadingGalleryImage, setUploadingGalleryImage] = useState(false);
   const [uploadingAchieveImage, setUploadingAchieveImage] = useState(false);
   const [uploadingTeamPhoto, setUploadingTeamPhoto] = useState(false);
@@ -64,6 +72,12 @@ export default function AdminDashboard() {
     status: 'upcoming',
     registration_mode: 'internal',
     external_reg_url: '',
+    participation_type: 'individual',
+    team_min_size: 1,
+    team_max_size: 1,
+    is_paid: 0,
+    fee_amount: 0,
+    payment_qr_url: '',
     is_featured: 1
   });
 
@@ -160,6 +174,12 @@ export default function AdminDashboard() {
     setMessages(msgData);
     setStats(stData);
     setSettings(settData?.settings || {});
+    setUpiAdmin(prev => ({
+      ...prev,
+      ...(settData?.settings || {})
+    }));
+    const paymentData = await api.getUpiPayments();
+    setUpiPayments(paymentData.success && Array.isArray(paymentData.data) ? paymentData.data : []);
     setLoading(false);
   };
 
@@ -519,8 +539,9 @@ export default function AdminDashboard() {
   // Settings Actions
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    const mergedSettings = { ...settings, ...upiAdmin };
     const [settingsRes, statsRes] = await Promise.all([
-      api.updateSettings({ settings }),
+      api.updateSettings({ settings: mergedSettings }),
       api.updateStats(stats)
     ]);
     if (settingsRes.success) {
@@ -545,11 +566,12 @@ export default function AdminDashboard() {
     { id: 'gallery', label: 'Gallery', icon: ImageIcon, badge: gallery.length },
     { id: 'resources', label: 'Resources', icon: BookOpen, badge: resources.length },
     { id: 'messages', label: 'Messages', icon: MessageSquare, badge: messages.filter(m => !m.is_read).length },
+    { id: 'payments', label: 'UPI Payments', icon: CheckCircle2, badge: upiPayments.filter(p => p.status === 'pending').length },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col md:flex-row">
+    <div className="admin-dashboard min-h-screen bg-slate-50 text-slate-900 flex flex-col md:flex-row">
       
       {/* Toast */}
       {toastMessage && (
@@ -560,7 +582,7 @@ export default function AdminDashboard() {
       )}
 
       {/* Sidebar */}
-      <aside className="w-full md:w-64 bg-white border-r border-slate-200 p-5 flex flex-col justify-between shrink-0">
+      <aside className="admin-sidebar w-full md:w-64 bg-white border-r border-slate-200 p-5 flex flex-col justify-between shrink-0">
         <div className="space-y-6">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100">
             <div className="flex items-center gap-3">
@@ -625,7 +647,7 @@ export default function AdminDashboard() {
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 p-6 md:p-10 overflow-y-auto max-h-screen">
+      <main className="admin-main flex-1 p-6 md:p-10 overflow-y-auto max-h-screen">
         
         {/* Top Header matching Stitch "GOOD MORNING, ADMIN" */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200 mb-8">
@@ -716,6 +738,12 @@ export default function AdminDashboard() {
                       status: 'upcoming',
                       registration_mode: 'internal',
                       external_reg_url: '',
+                      participation_type: 'individual',
+                      team_min_size: 1,
+                      team_max_size: 1,
+                      is_paid: 0,
+                      fee_amount: 0,
+                      payment_qr_url: '',
                       is_featured: 1
                     });
                     setModalType('event');
@@ -1007,6 +1035,12 @@ export default function AdminDashboard() {
                     status: 'upcoming',
                     registration_mode: 'internal',
                     external_reg_url: '',
+                    participation_type: 'individual',
+                    team_min_size: 1,
+                    team_max_size: 1,
+                    is_paid: 0,
+                    fee_amount: 0,
+                    payment_qr_url: '',
                     is_featured: 1
                   });
                   setModalType('event');
@@ -1687,6 +1721,118 @@ export default function AdminDashboard() {
         )}
 
         {/* ==================================================== */}
+        {/* TAB: DIRECT UPI PAYMENTS */}
+        {/* ==================================================== */}
+        {activeTab === 'payments' && (
+          <div className="space-y-6">
+            <div className="ui-card p-6 bg-white border border-slate-200 space-y-4">
+              <div>
+                <h3 className="font-bold text-sm text-slate-900 uppercase">UPI Payment Configuration</h3>
+                <p className="text-xs text-slate-500 mt-1">Configure participant payment details. Submissions are never auto-approved.</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">UPI ID</label>
+                  <input value={upiAdmin.upi_id || ''} onChange={(e) => setUpiAdmin({...upiAdmin, upi_id: e.target.value})} className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200" placeholder="name@upi" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">Payee Name</label>
+                  <input value={upiAdmin.upi_payee_name || ''} onChange={(e) => setUpiAdmin({...upiAdmin, upi_payee_name: e.target.value})} className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">UPI QR Code</label>
+                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const result = await api.uploadImage(file);
+                    if (result.success) setUpiAdmin({...upiAdmin, upi_qr_url: result.url});
+                    else showToast(result.message || 'QR upload failed');
+                  }} className="text-xs" />
+                  {upiAdmin.upi_qr_url && <img src={upiAdmin.upi_qr_url} alt="UPI QR" className="mt-2 w-32 h-32 object-contain border rounded-xl p-2" />}
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-600 block mb-1">Payments</label>
+                  <select value={String(upiAdmin.payments_enabled ?? '1')} onChange={(e) => setUpiAdmin({...upiAdmin, payments_enabled: e.target.value})} className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                    <option value="1">Enabled</option>
+                    <option value="0">Disabled</option>
+                  </select>
+                </div>
+              </div>
+              <button onClick={async () => {
+                const res = await api.updateSettings({ settings: upiAdmin });
+                showToast(res.success ? 'UPI settings saved' : (res.message || 'Failed to save'));
+              }} className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">Save UPI Settings</button>
+            </div>
+
+            <div className="ui-card bg-white border border-slate-200 overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                <h3 className="font-bold text-sm text-slate-900">Payment Submissions</h3>
+                <button onClick={() => {
+                  const headers = ['Event','Name','Email','Phone','UTR','Amount','Status','Screenshot','Submitted'];
+                  const rows = upiPayments.map(p => [p.event_title,p.full_name,p.email,p.phone,p.utr,p.amount,p.status,p.screenshot_url,p.submitted_at]);
+                  const csv = [headers, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g,'""')}"`).join(',')).join('\n');
+                  const url = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+                  const a = document.createElement('a'); a.href=url; a.download='upi-payment-records.csv'; a.click(); URL.revokeObjectURL(url);
+                }} className="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold">Export CSV</button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[900px]">
+                  <thead className="bg-slate-50 text-slate-500 uppercase"><tr><th className="p-3">Event / Participant</th><th className="p-3">UTR</th><th className="p-3">Amount</th><th className="p-3">Proof</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {upiPayments.map(p => (
+                      <tr key={p.id}>
+                        <td className="p-3">
+                          <div className="font-bold text-slate-900">{p.event_title}</div>
+                          <div>{p.full_name}</div>
+                          <div className="text-slate-500">{p.email}</div>
+                          {p.team_name && <div className="mt-1 font-bold text-violet-700">Team: {p.team_name} ({p.team_size})</div>}
+                          {p.team_members_json && (
+                            <details className="mt-1 text-slate-600">
+                              <summary className="cursor-pointer text-blue-600 font-bold">Team members</summary>
+                              {(() => {
+                                try {
+                                  const members = typeof p.team_members_json === 'string' ? JSON.parse(p.team_members_json) : p.team_members_json;
+                                  return <div className="mt-1 space-y-1">{(Array.isArray(members) ? members : []).map((m, i) => <div key={i}>{i + 2}. {m.name} — {m.email} — {m.phone} — {m.course}</div>)}</div>;
+                                } catch { return <span>Invalid team data</span>; }
+                              })()}
+                            </details>
+                          )}
+                        </td>
+                        <td className="p-3 font-mono">{p.utr}</td>
+                        <td className="p-3">₹{Number(p.amount).toFixed(2)}</td>
+                        <td className="p-3">{p.screenshot_url ? <a href={p.screenshot_url} target="_blank" rel="noreferrer" className="text-blue-600 font-bold">View Screenshot</a> : '-'}</td>
+                        <td className="p-3"><span className={`px-2 py-1 rounded-full font-bold ${p.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : p.status === 'rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>{p.status}</span></td>
+                        <td className="p-3 space-x-2">
+                          <button onClick={async () => {
+                            const r = await api.updateUpiPaymentStatus({id:p.id,status:'approved'});
+                            if (r.success) {
+                              showToast(r.data?.email_sent ? `Approved — email sent to ${p.email}` : `Approved — email delivery could not be confirmed for ${p.email}`);
+                              loadAllData();
+                            } else {
+                              showToast(r.message || 'Failed to approve payment');
+                            }
+                          }} className="px-2 py-1 rounded bg-emerald-600 text-white">Approve</button>
+                          <button onClick={async () => {
+                            const r = await api.updateUpiPaymentStatus({id:p.id,status:'rejected'});
+                            if (r.success) {
+                              showToast(r.data?.email_sent ? `Rejected — email sent to ${p.email}` : `Rejected — email delivery could not be confirmed for ${p.email}`);
+                              loadAllData();
+                            } else {
+                              showToast(r.message || 'Failed to reject payment');
+                            }
+                          }} className="px-2 py-1 rounded bg-rose-600 text-white">Reject</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {upiPayments.length === 0 && <div className="p-8 text-center text-sm text-slate-500">No payment submissions yet.</div>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ==================================================== */}
         {/* TAB: SETTINGS & STATS */}
         {/* ==================================================== */}
         {activeTab === 'settings' && (
@@ -1869,6 +2015,147 @@ export default function AdminDashboard() {
               </div>
 
               {/* ==================================================== */}
+              {/* PARTICIPATION TYPE */}
+              {/* ==================================================== */}
+              <div className="p-4 rounded-2xl bg-violet-50/60 border border-violet-200 space-y-3">
+                <div>
+                  <div className="text-slate-800 font-bold">Participation Type</div>
+                  <p className="text-[11px] text-slate-500">Choose whether participants register individually or as a team.</p>
+                </div>
+                <div className="inline-flex rounded-xl border border-slate-300 bg-white p-1">
+                  <label className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${eventForm.participation_type !== 'team' ? 'bg-violet-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+                    <input
+                      type="radio"
+                      name="event-participation-type"
+                      checked={eventForm.participation_type !== 'team'}
+                      onChange={() => setEventForm({ ...eventForm, participation_type: 'individual', team_min_size: 1, team_max_size: 1 })}
+                      className="sr-only"
+                    />
+                    Individual
+                  </label>
+                  <label className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${eventForm.participation_type === 'team' ? 'bg-violet-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+                    <input
+                      type="radio"
+                      name="event-participation-type"
+                      checked={eventForm.participation_type === 'team'}
+                      onChange={() => setEventForm({ ...eventForm, participation_type: 'team', team_min_size: eventForm.team_min_size || 2, team_max_size: eventForm.team_max_size || 4 })}
+                      className="sr-only"
+                    />
+                    Team
+                  </label>
+                </div>
+                {eventForm.participation_type === 'team' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-slate-600 font-bold mb-1 block">Minimum Team Size *</label>
+                      <input type="number" min="2" value={eventForm.team_min_size || 2} onChange={(e) => setEventForm({ ...eventForm, team_min_size: Math.max(2, parseInt(e.target.value) || 2) })} className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200" />
+                    </div>
+                    <div>
+                      <label className="text-slate-600 font-bold mb-1 block">Maximum Team Size *</label>
+                      <input type="number" min={eventForm.team_min_size || 2} value={eventForm.team_max_size || 4} onChange={(e) => setEventForm({ ...eventForm, team_max_size: Math.max(parseInt(e.target.value) || 2, eventForm.team_min_size || 2) })} className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200" />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* ==================================================== */}
+              {/* PAID EVENT SETTINGS */}
+              {/* ==================================================== */}
+              <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div>
+                    <div className="text-slate-800 font-bold">Event Registration Type</div>
+                    <p className="text-[11px] text-slate-500">Choose whether registrations are free or paid.</p>
+                  </div>
+                  <div className="inline-flex rounded-xl border border-slate-300 bg-white p-1">
+                    <label className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${!Boolean(eventForm.is_paid) ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+                      <input
+                        type="radio"
+                        name="event-registration-type"
+                        checked={!Boolean(eventForm.is_paid)}
+                        onChange={() => setEventForm({ ...eventForm, is_paid: 0, fee_amount: 0 })}
+                        className="sr-only"
+                      />
+                      Free
+                    </label>
+                    <label className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${Boolean(eventForm.is_paid) ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+                      <input
+                        type="radio"
+                        name="event-registration-type"
+                        checked={Boolean(eventForm.is_paid)}
+                        onChange={() => setEventForm({ ...eventForm, is_paid: 1 })}
+                        className="sr-only"
+                      />
+                      Paid
+                    </label>
+                  </div>
+                </div>
+
+                {Boolean(eventForm.is_paid) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-slate-600 font-bold mb-1 block">Fee Amount (INR) *</label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="0.01"
+                        required
+                        value={eventForm.fee_amount || ''}
+                        onChange={(e) => setEventForm({ ...eventForm, fee_amount: e.target.value })}
+                        placeholder="499"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 font-mono"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-slate-600 font-bold mb-1 block">Event Payment QR Code (optional)</label>
+                      <label className={`w-full min-h-10 px-3 py-2 rounded-xl border border-dashed border-blue-300 bg-white hover:bg-blue-50 text-blue-700 font-bold flex items-center justify-center gap-2 cursor-pointer ${uploadingEventQr ? 'opacity-60 cursor-not-allowed' : ''}`}>
+                        <Upload className="w-4 h-4" />
+                        <span>{uploadingEventQr ? 'Uploading QR...' : eventForm.payment_qr_url ? 'Replace QR Code' : 'Upload QR Code Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={uploadingEventQr}
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setUploadingEventQr(true);
+                            const result = await api.uploadImage(file);
+                            setUploadingEventQr(false);
+                            if (result.success) {
+                              setEventForm(prev => ({ ...prev, payment_qr_url: result.url }));
+                              showToast('Event QR code uploaded');
+                            } else {
+                              showToast(result.message || 'QR code upload failed');
+                            }
+                          }}
+                        />
+                      </label>
+                      {eventForm.payment_qr_url && (
+                        <div className="flex items-center gap-3 rounded-xl bg-white border border-slate-200 p-2">
+                          <img src={eventForm.payment_qr_url} alt="Event payment QR" className="w-20 h-20 object-contain rounded-lg border border-slate-100" />
+                          <button
+                            type="button"
+                            onClick={() => setEventForm(prev => ({ ...prev, payment_qr_url: '' }))}
+                            className="text-xs font-bold text-rose-600 hover:underline"
+                          >
+                            Remove QR
+                          </button>
+                        </div>
+                      )}
+                      <input
+                        type="url"
+                        value={eventForm.payment_qr_url || ''}
+                        onChange={(e) => setEventForm({ ...eventForm, payment_qr_url: e.target.value })}
+                        placeholder="Or paste QR image URL"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* ==================================================== */}
               {/* CORE EVENT FIELDS */}
               {/* ==================================================== */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1984,7 +2271,7 @@ export default function AdminDashboard() {
                 </button>
                 <button
                   type="submit"
-                  disabled={uploadingPoster}
+                  disabled={uploadingPoster || uploadingEventQr}
                   className="px-6 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-sm flex items-center gap-1.5"
                 >
                   <span>{eventForm.id ? 'Update Event' : 'Publish Event'}</span>

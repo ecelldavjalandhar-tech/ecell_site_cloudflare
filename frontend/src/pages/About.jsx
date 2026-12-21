@@ -1,8 +1,7 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
 import { 
   Target, Compass, Sparkles, Rocket, Lightbulb, Users, 
-  Network, Trophy, BookOpen, HeartHandshake, ArrowRight, CheckCircle2 
+  Network, Trophy, BookOpen, HeartHandshake 
 } from 'lucide-react';
 
 export default function About() {
@@ -99,35 +98,21 @@ export default function About() {
         </div>
 
         {/* Campus Ecosystem Banner */}
-        <div className="ui-card p-8 sm:p-12 bg-slate-900 text-white border-0 shadow-xl">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            <div className="lg:col-span-8 space-y-4">
-              <span className="px-3 py-1 rounded-full bg-blue-500/30 text-blue-300 text-[10px] font-extrabold uppercase tracking-wider border border-blue-400/30">
-                Campus Ecosystem
-              </span>
-              <h2 className="font-display font-black text-2xl sm:text-4xl text-white">
-                DAV College, Jalandhar
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
-                With a rich heritage of academic leadership, DAV College provides an empowering campus environment. E-Cell operates as a collaborative bridge between students, departments, and external startup incubators across northern India.
-              </p>
-            </div>
-
-            <div className="lg:col-span-4 flex flex-col gap-3 justify-center">
-              <Link
-                to="/team"
-                className="px-6 py-3 rounded-full bg-blue-600 hover:bg-blue-700 font-bold text-white text-xs uppercase tracking-wider text-center shadow-md"
-              >
-                Meet the Team
-              </Link>
-              <Link
-                to="/events"
-                className="px-6 py-3 rounded-full bg-slate-800 hover:bg-slate-700 font-bold text-white text-xs uppercase tracking-wider text-center"
-              >
-                Upcoming Workshops
-              </Link>
-            </div>
-          </div>
+        <div
+          className="min-h-[390px] rounded-[24px] border border-slate-100 px-8 py-16 sm:px-14 sm:py-16"
+          style={{
+            backgroundColor: '#f5f5f2',
+            backgroundImage:
+              'radial-gradient(circle, rgba(120, 120, 112, 0.16) 1.35px, transparent 1.35px)',
+            backgroundSize: '37px 37px',
+          }}
+        >
+          <span className="inline-flex rounded-full border-2 border-blue-300 bg-white/95 px-5 py-2 text-[12px] font-bold uppercase tracking-[0.04em] text-blue-400">
+            Campus Ecosystem
+          </span>
+          <p className="mt-16 max-w-[760px] text-[17px] leading-[1.65] text-[#ad7958] sm:text-[20px]">
+            With a rich heritage of academic leadership, DAV College provides an empowering campus environment. E-Cell operates as a collaborative bridge between students, departments, and external startup incubators across northern India.
+          </p>
         </div>
 
       </div>
