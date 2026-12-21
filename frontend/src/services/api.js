@@ -25,6 +25,14 @@ async function request(endpoint, options = {}) {
       headers
     });
 
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return {
+        success: false,
+        message: `Server returned an unexpected response (HTTP ${res.status}).`
+      };
+    }
+
     const data = await res.json();
     return data;
   } catch (error) {

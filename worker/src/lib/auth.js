@@ -77,6 +77,17 @@ export async function handleLogin(request, env) {
     role: admin.role,
   };
 
+  if (!env.JWT_SECRET) {
+    return jsonResponse(
+      request,
+      env,
+      false,
+      'Server error: JWT_SECRET is not configured. Add it as a Worker secret.',
+      null,
+      500
+    );
+  }
+
   const token = await generateJwt(userPayload, env.JWT_SECRET);
 
   return jsonResponse(request, env, true, 'Login successful', {

@@ -5,8 +5,8 @@ import { Lock, Mail, ArrowRight, AlertCircle, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 export default function AdminLogin() {
-  const [username, setUsername] = useState('ecelldavjalandhar@gmail.com');
-  const [password, setPassword] = useState('ecell@123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const { login } = useAuth();
@@ -60,8 +60,8 @@ export default function AdminLogin() {
           </div>
 
           {error && (
-            <div className="p-3.5 rounded-xl bg-red-500/15 border border-red-400/30 text-red-200 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-300" />
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
               <span>{error}</span>
             </div>
           )}
@@ -79,7 +79,7 @@ export default function AdminLogin() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="admin-login-input w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-950 border border-slate-600 text-white placeholder:text-slate-400 text-sm focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/30"
-                  placeholder="ecelldavjalandhar@gmail.com"
+                  placeholder="Enter your admin email or username"
                   autoComplete="username"
                 />
               </div>
@@ -118,14 +118,6 @@ export default function AdminLogin() {
               )}
             </button>
           </form>
-
-          {/* Default Admin Hint */}
-          <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-700/70 text-[11px] text-slate-300 text-center space-y-0.5">
-            <div className="text-slate-400">Default Admin Credentials:</div>
-            <div className="text-white font-mono font-semibold break-all">
-              ecelldavjalandhar@gmail.com <span className="text-slate-400">/</span> ecell@123
-            </div>
-          </div>
         </div>
 
       </div>

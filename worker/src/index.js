@@ -111,7 +111,18 @@ export default {
           503
         );
       }
-      return handler(request, env);
+      try {
+        return await handler(request, env);
+      } catch (err) {
+        return jsonResponse(
+          request,
+          env,
+          false,
+          err?.message || 'Internal server error',
+          null,
+          500
+        );
+      }
     }
 
     if (path.startsWith('/api/') || path.startsWith('/auth/')) {
