@@ -50,7 +50,7 @@ export default function Gallery() {
         </div>
 
         {/* Category Pills with High Contrast */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+        <div className="flex items-center gap-2 overflow-x-auto py-2 px-1.5 scrollbar-none">
           {categories.map((cat) => {
             const isSelected = selectedCategory === cat;
             return (

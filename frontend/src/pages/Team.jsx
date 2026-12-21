@@ -42,8 +42,12 @@ export default function Team() {
     ? team 
     : team.filter(m => m.category === currentTabObj?.cat);
 
-  // Find leader / president
-  const leader = team.find(m => m.designation?.toLowerCase().includes('president') && !m.designation?.toLowerCase().includes('vice')) || team[0];
+  // Pin mentor / faculty coordinator on ALL view
+  const leader =
+    team.find(m => m.designation?.toLowerCase().includes('chief mentor')) ||
+    team.find(m => m.designation?.toLowerCase().includes('mentor')) ||
+    team.find(m => m.category === 'Faculty / Mentors') ||
+    team[0];
   const otherMembers = activeTab === 'ALL' 
     ? team.filter(m => m.id !== leader?.id)
     : filteredTeam;
@@ -74,7 +78,7 @@ export default function Team() {
         </div>
 
         {/* Filter Pills with Solid High Contrast */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+        <div className="flex items-center gap-2 overflow-x-auto py-2 px-1.5 scrollbar-none">
           {filterTabs.map((tab) => {
             const isSelected = activeTab === tab.label;
             return (
@@ -97,7 +101,7 @@ export default function Team() {
         {activeTab === 'ALL' && leader ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             
-            {/* President / Leader Big Card (4 cols) */}
+            {/* Pinned Mentor / Faculty Big Card (4 cols) */}
             <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm hover:shadow-md transition-shadow">
               <div className="rounded-2xl overflow-hidden h-72 bg-slate-100 flex items-center justify-center">
                 {leader.photo_url && !brokenImages[leader.photo_url] ? (
@@ -114,7 +118,9 @@ export default function Team() {
 
               <div className="space-y-1">
                 <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-600 text-[10px] font-extrabold uppercase">
-                  Featured Leadership
+                  {leader.category === 'Faculty / Mentors' || leader.designation?.toLowerCase().includes('mentor')
+                    ? 'Featured Mentor'
+                    : 'Featured Leadership'}
                 </span>
                 <h3 className="font-display font-black text-xl text-slate-900 mt-1">{leader.name}</h3>
                 <p className="text-xs font-bold text-blue-600 uppercase">{leader.designation}</p>

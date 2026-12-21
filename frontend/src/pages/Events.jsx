@@ -72,7 +72,7 @@ export default function Events() {
         </div>
 
         {/* Filter Pills Bar */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+        <div className="flex items-center gap-2 overflow-x-auto py-2 px-1.5 scrollbar-none">
           {filterTabs.map((tab) => (
             <button
               key={tab.label}
