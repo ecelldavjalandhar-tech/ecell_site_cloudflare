@@ -22,10 +22,7 @@ yarn-error.log*
 pnpm-debug.log*
 *.log
 
-# Environment variables & local configs
-.env
-.env.local
-.env.*.local
+
 
 # OS generated files
 .DS_Store
