@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Search, Filter, AlertCircle } from 'lucide-react';
 import { api } from '../services/api';
 import EventCard from '../components/EventCard';
+import { getEventState } from '../utils/eventStatus';
+import { useRealtimeSync, useNowTick } from '../hooks/useRealtimeSync';
 
 export default function Events() {
   const [events, setEvents] = useState([]);
@@ -21,21 +23,30 @@ export default function Events() {
   ];
 
   const [activeTab, setActiveTab] = useState('ALL');
+  const nowMs = useNowTick(15000);
 
-  useEffect(() => {
-    fetchEvents();
-  }, [selectedCategory, selectedStatus, searchQuery]);
-
-  async function fetchEvents() {
-    setLoading(true);
+  const fetchEvents = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const data = await api.getEvents({
       category: selectedCategory,
-      status: selectedStatus,
       search: searchQuery
     });
-    setEvents(data);
-    setLoading(false);
-  }
+    setEvents(Array.isArray(data) ? data : []);
+    if (!silent) setLoading(false);
+  }, [selectedCategory, searchQuery]);
+
+  useEffect(() => {
+    fetchEvents(false);
+  }, [fetchEvents]);
+
+  useRealtimeSync(() => fetchEvents(true), { intervalMs: 10000, scopes: ['events', 'registrations'] });
+
+  const visibleEvents = events.filter((ev) => {
+    const state = getEventState(ev, nowMs);
+    if (selectedStatus === 'past') return state.isCompleted;
+    if (selectedStatus === 'upcoming') return !state.isCompleted;
+    return true;
+  });
 
   const handleTabClick = (tab) => {
     setActiveTab(tab.label);
@@ -95,10 +106,10 @@ export default function Events() {
               <div key={n} className="ui-card h-80 animate-pulse bg-slate-50" />
             ))}
           </div>
-        ) : events.length > 0 ? (
+        ) : visibleEvents.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {events.map((ev) => (
-              <EventCard key={ev.id} event={ev} />
+            {visibleEvents.map((ev) => (
+              <EventCard key={ev.id} event={ev} nowMs={nowMs} />
             ))}
           </div>
         ) : (

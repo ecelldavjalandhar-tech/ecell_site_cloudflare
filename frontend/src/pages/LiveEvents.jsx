@@ -1,25 +1,31 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Radio, CalendarDays } from 'lucide-react';
 import { api } from '../services/api';
 import EventCard from '../components/EventCard';
+import { getEventState } from '../utils/eventStatus';
+import { useRealtimeSync, useNowTick } from '../hooks/useRealtimeSync';
 
 export default function LiveEvents() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const nowMs = useNowTick(15000);
+
+  const loadEvents = useCallback(async (silent = false) => {
+    const data = await api.getEvents({});
+    setEvents(Array.isArray(data) ? data : []);
+    if (!silent) setLoading(false);
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    async function loadEvents() {
-      const data = await api.getEvents({});
-      if (!active) return;
-      setEvents((Array.isArray(data) ? data : []).filter((event) => ['live', 'ongoing'].includes(event.status)));
-      setLoading(false);
-    }
-    loadEvents();
-    return () => {
-      active = false;
-    };
-  }, []);
+    loadEvents(false);
+  }, [loadEvents]);
+
+  useRealtimeSync(() => loadEvents(true), { intervalMs: 10000, scopes: ['events', 'registrations'] });
+
+  const liveEvents = events.filter((event) => {
+    const state = getEventState(event, nowMs);
+    return !state.isCompleted && ['live', 'ongoing'].includes(String(event.status || '').toLowerCase());
+  });
 
   return (
     <div className="min-h-screen pt-28 pb-24">
@@ -40,9 +46,9 @@ export default function LiveEvents() {
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3].map((item) => <div key={item} className="h-80 animate-pulse rounded-3xl bg-slate-100" />)}
           </div>
-        ) : events.length > 0 ? (
+        ) : liveEvents.length > 0 ? (
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {events.map((event) => <EventCard key={event.id} event={event} />)}
+            {liveEvents.map((event) => <EventCard key={event.id} event={event} nowMs={nowMs} />)}
           </div>
         ) : (
           <div className="mx-auto max-w-xl rounded-[2rem] border border-slate-200 bg-white p-8 text-center shadow-sm">

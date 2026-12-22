@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Mail, Shield, Award, Users, User } from 'lucide-react';
 import { InstagramIcon, LinkedInIcon } from '../components/SocialIcons';
 import { api } from '../services/api';
-import { defaultTeam } from '../data/defaultData';
+import { useRealtimeSync } from '../hooks/useRealtimeSync';
 
 export default function Team() {
   const [team, setTeam] = useState([]);
@@ -21,20 +21,18 @@ export default function Team() {
     { label: 'CREATIVE', cat: 'Creative Team' },
   ];
 
-  useEffect(() => {
-    fetchTeam();
+  const fetchTeam = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    const data = await api.getTeam();
+    setTeam(Array.isArray(data) ? data : []);
+    if (!silent) setLoading(false);
   }, []);
 
-  async function fetchTeam() {
-    setLoading(true);
-    const data = await api.getTeam();
-    if (Array.isArray(data) && data.length > 0) {
-      setTeam(data);
-    } else {
-      setTeam(defaultTeam);
-    }
-    setLoading(false);
-  }
+  useEffect(() => {
+    fetchTeam(false);
+  }, [fetchTeam]);
+
+  useRealtimeSync(() => fetchTeam(true), { intervalMs: 10000, scopes: ['team'] });
 
   // Filter members based on active tab
   const currentTabObj = filterTabs.find(t => t.label === activeTab);

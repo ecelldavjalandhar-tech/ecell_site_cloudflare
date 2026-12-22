@@ -25,15 +25,74 @@ function parseJsonArray(val) {
   }
 }
 
+function parseClockTime(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const match = raw.trim().toUpperCase().match(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/);
+  if (!match) return null;
+  let hour = Number.parseInt(match[1], 10);
+  const minute = match[2] ? Number.parseInt(match[2], 10) : 0;
+  const meridiem = match[3] || null;
+  if (Number.isNaN(hour) || Number.isNaN(minute) || minute > 59) return null;
+  if (meridiem === 'PM' && hour < 12) hour += 12;
+  if (meridiem === 'AM' && hour === 12) hour = 0;
+  if (hour > 23) return null;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`;
+}
+
+export function parseIstMs(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (!value) return null;
+  if (/[zZ]$|[+-]\d{2}:\d{2}$/.test(value)) {
+    const ms = Date.parse(value.replace(' ', 'T'));
+    return Number.isNaN(ms) ? null : ms;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const ms = Date.parse(`${value}T23:59:59+05:30`);
+    return Number.isNaN(ms) ? null : ms;
+  }
+  const m = value.replace(' ', 'T').match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2}))?/);
+  if (m) {
+    const ms = Date.parse(`${m[1]}:${m[2] || '00'}+05:30`);
+    return Number.isNaN(ms) ? null : ms;
+  }
+  const fallback = Date.parse(value);
+  return Number.isNaN(fallback) ? null : fallback;
+}
+
+export function parseEventEndMs(eventDate, eventTime) {
+  if (!eventDate || typeof eventDate !== 'string') return null;
+  const datePart = eventDate.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null;
+  let endTime = null;
+  if (eventTime && typeof eventTime === 'string') {
+    const parts = eventTime.split(/\s*(?:-|–|—|\bto\b)\s*/i).filter(Boolean);
+    endTime = parseClockTime(parts.length > 1 ? parts[parts.length - 1] : parts[0]);
+  }
+  const ms = Date.parse(`${datePart}T${endTime || '23:59:59'}+05:30`);
+  return Number.isNaN(ms) ? null : ms;
+}
+
 function formatEvent(row) {
   const maxSeats = Number.parseInt(row.max_seats ?? 0, 10) || 0;
   const regCount = Number.parseInt(row.registrations_count ?? 0, 10) || 0;
+  const nowMs = Date.now();
+  const endMs = parseEventEndMs(row.event_date, row.event_time);
+  const deadlineMs = parseIstMs(row.reg_deadline);
+  const status = String(row.status || '').toLowerCase();
+  const isCompleted = status === 'past' || status === 'cancelled' || (endMs !== null && nowMs > endMs);
+  const isDeadlinePassed = deadlineMs !== null && nowMs > deadlineMs;
+  const isFull = maxSeats > 0 && regCount >= maxSeats;
+  const isRegClosed = !isCompleted && (row.registration_mode === 'closed' || isDeadlinePassed || isFull);
   return {
     ...row,
     learn_points: parseJsonArray(row.learn_points),
     schedule: parseJsonArray(row.schedule),
     speakers: parseJsonArray(row.speakers),
     available_seats: maxSeats > 0 ? Math.max(0, maxSeats - regCount) : null,
+    is_completed: isCompleted,
+    is_deadline_passed: isDeadlinePassed,
+    is_reg_closed: isRegClosed,
   };
 }
 

@@ -1,10 +1,11 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { MapPin, Clock, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { MapPin, Clock, ArrowRight } from 'lucide-react';
+import { getEventState } from '../utils/eventStatus';
 
-export default function EventCard({ event }) {
-  const isPast = event.status === 'past';
-  const isClosed = event.registration_mode === 'closed' || isPast;
+export default function EventCard({ event, nowMs }) {
+  const { isCompleted, isRegistrationClosed, isLive, canRegister, badge } = getEventState(event, nowMs);
+  const targetUrl = isLive && canRegister ? `/register?event=${event.id}` : `/events/${event.slug}`;
 
   // Format Date Box: { day: '29', month: 'APR' }
   const getParsedDate = (dateStr) => {
@@ -41,14 +42,23 @@ export default function EventCard({ event }) {
 
         {/* Status Pill (Top Right) */}
         <div className="absolute top-3 right-3">
-          {isClosed ? (
+          {badge.variant === 'completed' ? (
+            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-900/85 text-white border border-slate-700 shadow-sm backdrop-blur-xs">
+              {badge.label}
+            </span>
+          ) : badge.variant === 'closed' ? (
             <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 shadow-sm">
-              Registration Closed
+              {badge.label}
+            </span>
+          ) : badge.variant === 'live' ? (
+            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white border border-rose-500 shadow-sm flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+              {badge.label}
             </span>
           ) : (
             <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-300 shadow-sm flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Registration Open
+              {badge.label}
             </span>
           )}
         </div>
@@ -61,9 +71,13 @@ export default function EventCard({ event }) {
             {event.category || 'Workshop'}
           </span>
           <h3 className="font-display font-bold text-lg text-slate-900 group-hover:text-blue-600 transition-colors leading-snug line-clamp-1">
-            <Link to={`/events/${event.slug}`}>
-              {event.title}
-            </Link>
+            {canRegister ? (
+              <Link to={targetUrl}>
+                {event.title}
+              </Link>
+            ) : (
+              <span>{event.title}</span>
+            )}
           </h3>
           <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
             {event.short_description}
@@ -84,25 +98,27 @@ export default function EventCard({ event }) {
           )}
         </div>
 
-        {/* Action Link: View Event -> */}
-        <div className="pt-2 flex items-center justify-between">
-          <Link
-            to={`/events/${event.slug}`}
-            className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1 group/btn"
-          >
-            <span>View Event</span>
-            <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover/btn:translate-x-1" />
-          </Link>
-
-          {!isClosed && (
+        {/* Action Links — hidden when Completed or Registration Closed */}
+        {canRegister && (
+          <div className="pt-2 flex items-center justify-between">
             <Link
-              to={`/register?event=${event.id}`}
-              className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-colors"
+              to={targetUrl}
+              className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1 group/btn"
             >
-              Register
+              <span>{isLive ? 'Register Now' : 'View Event'}</span>
+              <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover/btn:translate-x-1" />
             </Link>
-          )}
-        </div>
+
+            {!isLive && (
+              <Link
+                to={`/register?event=${event.id}`}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-colors"
+              >
+                Register
+              </Link>
+            )}
+          </div>
+        )}
 
       </div>
     </div>

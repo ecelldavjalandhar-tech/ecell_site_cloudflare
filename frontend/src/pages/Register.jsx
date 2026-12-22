@@ -1,13 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { 
   Rocket, Calendar, CheckCircle2, AlertCircle, ArrowRight, 
-  Sparkles, User, Mail, Phone, School, BookOpen, Clock, Lightbulb 
+  Sparkles, User, Mail, Phone, School, BookOpen, Clock, Lightbulb,
+  Upload, Loader2, Trash2
 } from 'lucide-react';
 import { LinkedInIcon } from '../components/SocialIcons';
 import { api } from '../services/api';
 import RegistrationReceipt from '../components/RegistrationReceipt';
 import assets from '../config/assets';
+import { getEventState } from '../utils/eventStatus';
+import { notifyDataChanged, useRealtimeSync, useNowTick } from '../hooks/useRealtimeSync';
 
 export default function Register() {
   const [searchParams] = useSearchParams();
@@ -40,28 +43,47 @@ export default function Register() {
   const [utr, setUtr] = useState('');
   const [teamMembers, setTeamMembers] = useState([]);
   const [screenshotUrl, setScreenshotUrl] = useState('');
+  const [screenshotName, setScreenshotName] = useState('');
   const [uploadingScreenshot, setUploadingScreenshot] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState(null);
+  const nowMs = useNowTick(15000);
   const chosenEvent = events.find((ev) => String(ev.id) === String(selectedEventId));
 
-  useEffect(() => {
-    async function loadEvents() {
-      const data = await api.getEvents({ status: 'upcoming' });
-      setEvents(data);
-      const settingsData = await api.getSettings();
-      setUpiSettings(settingsData?.settings || settingsData || {});
-      const closed = new Set(data.filter(ev => ev.registration_mode === 'closed').map(ev => String(ev.id)));
-      setClosedEvents(closed);
-      if (preselectedEventId) {
-        setSelectedEventId(preselectedEventId);
+  const loadEventsAndSettings = useCallback(async (silent = false) => {
+    const [data, settingsData] = await Promise.all([
+      api.getEvents(),
+      api.getSettings()
+    ]);
+    const list = Array.isArray(data) ? data : [];
+    // Include upcoming, live, and ongoing events (exclude completed/cancelled)
+    const activeEvents = list.filter((ev) => !getEventState(ev, Date.now()).isCompleted);
+    setEvents(activeEvents);
+    setUpiSettings(settingsData?.settings || settingsData || {});
+    const closed = new Set(
+      activeEvents
+        .filter((ev) => !getEventState(ev, Date.now()).canRegister)
+        .map((ev) => String(ev.id))
+    );
+    setClosedEvents(closed);
+    if (!silent) {
+      if (preselectedEventId && activeEvents.some((ev) => String(ev.id) === String(preselectedEventId))) {
+        setSelectedEventId(String(preselectedEventId));
       } else {
-        const openEvents = data.filter(ev => ev.registration_mode !== 'closed');
-        if (openEvents.length > 0) setSelectedEventId(String(openEvents[0].id));
+        const openEvents = activeEvents.filter((ev) => getEventState(ev, Date.now()).canRegister);
+        if (openEvents.length > 0) setSelectedEventId((prev) => prev || String(openEvents[0].id));
       }
       setLoadingEvents(false);
     }
-    loadEvents();
   }, [preselectedEventId]);
+
+  useEffect(() => {
+    loadEventsAndSettings(false);
+  }, [loadEventsAndSettings]);
+
+  useRealtimeSync(() => loadEventsAndSettings(true), {
+    intervalMs: 10000,
+    scopes: ['events', 'settings', 'registrations'],
+  });
 
   useEffect(() => {
     async function loadStatus() {
@@ -87,11 +109,13 @@ export default function Register() {
       return;
     }
     setUploadingScreenshot(true);
+    setScreenshotName(file.name);
     const result = await api.uploadPaymentScreenshot(file);
     setUploadingScreenshot(false);
     if (result.success && result.data?.url) {
       setScreenshotUrl(result.data.url);
     } else {
+      setScreenshotName('');
       setErrorMessage(result.message || 'Screenshot upload failed.');
     }
   };
@@ -162,9 +186,21 @@ export default function Register() {
       return;
     }
 
-    // Enforce registration_mode === 'closed'
-    if (chosenEvent.registration_mode === 'closed') {
-      setErrorMessage('Registrations for this event are currently closed. Please check back later.');
+    const evState = getEventState(chosenEvent, nowMs);
+    if (evState.isCompleted) {
+      setErrorMessage('This event has already ended.');
+      return;
+    }
+
+    // Enforce registration_mode === 'closed' or crossed deadline
+    if (evState.isRegistrationClosed) {
+      setErrorMessage(
+        evState.isDeadlinePassed
+          ? 'The registration deadline for this event has passed.'
+          : evState.isFull
+          ? 'All available seats for this event have been filled.'
+          : 'Registrations for this event are currently closed. Please check back later.'
+      );
       return;
     }
 
@@ -188,15 +224,10 @@ export default function Register() {
       setSubmitting(false);
       if (result.success) {
         setPaymentStatus({ status: 'pending', utr: utr.trim() });
+        notifyDataChanged('upi_payments');
       } else {
         setErrorMessage(result.message || 'Payment submission failed.');
       }
-      return;
-    }
-
-    // Enforce max_seats capacity
-    if (chosenEvent.available_seats !== undefined && chosenEvent.available_seats <= 0) {
-      setErrorMessage('All available seats for this event have been filled. Please try another event.');
       return;
     }
 
@@ -213,6 +244,8 @@ export default function Register() {
 
     if (res.success && res.data) {
       setRegisteredResult(res.data);
+      notifyDataChanged('registrations');
+      notifyDataChanged('events');
     } else {
       setErrorMessage(res.message || 'Registration failed. Please check your details and try again.');
     }
@@ -284,15 +317,13 @@ export default function Register() {
                   >
                     <option value="" disabled>-- Select an Open Event --</option>
                     {events.map((ev) => {
-                      const isClosed = ev.registration_mode === 'closed';
-                      const isFull = ev.available_seats !== undefined
-                        ? ev.available_seats <= 0
-                        : (ev.max_seats > 0 && (ev.registrations_count || 0) >= ev.max_seats);
-                      const disabled = isClosed || isFull;
+                      const st = getEventState(ev, nowMs);
+                      const disabled = !st.canRegister;
                       return (
                         <option key={ev.id} value={ev.id} disabled={disabled}>
                           {ev.title} ({ev.category}) • {new Date(ev.event_date).toLocaleDateString()}
-                          {isClosed ? ' [Closed]' : isFull ? ' [Full]' : ev.available_seats != null ? ` • ${ev.available_seats} seats left` : ''}
+                          {st.isLive && st.canRegister ? ' [LIVE]' : ''}
+                          {st.isRegistrationClosed ? ` [${st.badge.label}]` : ev.available_seats != null ? ` • ${ev.available_seats} seats left` : ''}
                         </option>
                       );
                     })}
@@ -348,16 +379,64 @@ export default function Register() {
                   ) : (
                     <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">Direct UPI payments are currently disabled or not configured.</div>
                   )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-4">
                     <div>
                       <label className="text-xs font-semibold text-slate-600 block mb-1">UTR / Transaction ID *</label>
                       <input value={utr} onChange={(e) => setUtr(e.target.value)} required className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm" placeholder="Enter 12+ digit UTR" />
                     </div>
                     <div>
-                      <label className="text-xs font-semibold text-slate-600 block mb-1">Payment Screenshot *</label>
-                      <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleScreenshotUpload} className="w-full text-xs" />
-                      {uploadingScreenshot && <span className="text-[11px] text-blue-600">Uploading...</span>}
-                      {screenshotUrl && <span className="text-[11px] text-emerald-700">Screenshot uploaded</span>}
+                      <label className="text-xs font-semibold text-slate-600 block mb-1.5">Payment Screenshot *</label>
+                      {screenshotUrl ? (
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-2xl bg-white border border-emerald-200 p-3 shadow-xs">
+                          <img
+                            src={screenshotUrl}
+                            alt="Payment Screenshot Preview"
+                            className="w-24 h-24 rounded-xl object-cover border border-slate-200 shrink-0"
+                          />
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              <span>Screenshot attached</span>
+                            </div>
+                            {screenshotName && (
+                              <p className="text-[11px] text-slate-500 truncate">{screenshotName}</p>
+                            )}
+                            <div className="flex items-center gap-3 pt-1">
+                              <label className="text-[11px] font-bold text-blue-600 hover:underline cursor-pointer">
+                                Replace Image
+                                <input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploadingScreenshot} onChange={handleScreenshotUpload} className="hidden" />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setScreenshotUrl('');
+                                  setScreenshotName('');
+                                }}
+                                className="text-[11px] font-bold text-rose-600 hover:underline flex items-center gap-1"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Remove</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <label className={`w-full rounded-2xl border-2 border-dashed border-blue-300 bg-white hover:bg-blue-50/70 p-5 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors ${uploadingScreenshot ? 'opacity-60 cursor-not-allowed' : ''}`}>
+                          {uploadingScreenshot ? (
+                            <>
+                              <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+                              <span className="text-xs font-bold text-blue-700">Uploading payment screenshot...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="w-6 h-6 text-blue-600" />
+                              <span className="text-xs font-bold text-slate-800">Click to upload payment screenshot</span>
+                              <span className="text-[10px] text-slate-400">JPG, PNG, or WEBP (max 10 MB)</span>
+                            </>
+                          )}
+                          <input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploadingScreenshot} onChange={handleScreenshotUpload} className="hidden" />
+                        </label>
+                      )}
                     </div>
                   </div>
                   {paymentStatus && (
@@ -436,7 +515,7 @@ export default function Register() {
                   </div>
 
                   <div>
-                    <label className="text-slate-600 text-xs font-semibold mb-1 block">WhatsApp / Phone *</label>
+                    <label className="text-slate-600 text-xs font-semibold mb-1 block">Contact (WhatsApp / Phone) *</label>
                     <input
                       type="tel"
                       name="phone"
@@ -482,7 +561,7 @@ export default function Register() {
                   </div>
 
                   <div>
-                    <label className="text-slate-600 text-xs font-semibold mb-1 block">Course / Degree *</label>
+                    <label className="text-slate-600 text-xs font-semibold mb-1 block">Class / Course *</label>
                     <input
                       type="text"
                       name="course"

@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Trophy, Award, Sparkles, ExternalLink, Calendar, CheckCircle2, ArrowRight, Star, TrendingUp, Users, ShieldCheck } from 'lucide-react';
 import { api } from '../services/api';
+import { useRealtimeSync } from '../hooks/useRealtimeSync';
 
 export default function Achievements() {
   const [achievements, setAchievements] = useState([]);
@@ -63,21 +64,20 @@ export default function Achievements() {
     }
   ];
 
-  useEffect(() => {
-    async function loadAchievements() {
-      setLoading(true);
-      const data = await api.getAchievements();
-      if (Array.isArray(data) && data.length > 0) {
-        setAchievements(data);
-      } else {
-        setAchievements(fallbackMilestones);
-      }
-      setLoading(false);
-    }
-    loadAchievements();
+  const loadAchievements = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    const data = await api.getAchievements();
+    setAchievements(Array.isArray(data) ? data : []);
+    if (!silent) setLoading(false);
   }, []);
 
-  const displayList = achievements.length > 0 ? achievements : fallbackMilestones;
+  useEffect(() => {
+    loadAchievements(false);
+  }, [loadAchievements]);
+
+  useRealtimeSync(() => loadAchievements(true), { intervalMs: 10000, scopes: ['achievements'] });
+
+  const displayList = achievements;
 
   return (
     <div className="pt-28 pb-20 min-h-screen bg-white text-slate-900">

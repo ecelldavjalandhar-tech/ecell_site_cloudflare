@@ -1,26 +1,41 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   Calendar, Clock, MapPin, CheckCircle2, ArrowRight,
   Share2, ChevronLeft, Sparkles, Award, Users, BookOpen, Quote, ExternalLink
 } from 'lucide-react';
 import { api } from '../services/api';
+import { getEventState } from '../utils/eventStatus';
+import { useRealtimeSync, useNowTick } from '../hooks/useRealtimeSync';
 
 export default function EventDetails() {
   const { slug } = useParams();
+  const navigate = useNavigate();
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState('about');
+  const nowMs = useNowTick(15000);
+
+  const loadEvent = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    const data = await api.getEventBySlug(slug);
+    setEvent(data);
+    if (!silent) setLoading(false);
+  }, [slug]);
 
   useEffect(() => {
-    async function loadEvent() {
-      setLoading(true);
-      const data = await api.getEventBySlug(slug);
-      setEvent(data);
-      setLoading(false);
+    loadEvent(false);
+  }, [loadEvent]);
+
+  useRealtimeSync(() => loadEvent(true), { intervalMs: 10000, scopes: ['events', 'registrations'] });
+
+  useEffect(() => {
+    if (!event) return;
+    const state = getEventState(event, nowMs);
+    if (state.isLive && state.canRegister) {
+      navigate(`/register?event=${event.id}`, { replace: true });
     }
-    loadEvent();
-  }, [slug]);
+  }, [event, nowMs, navigate]);
 
   if (loading) {
     return (
@@ -41,8 +56,8 @@ export default function EventDetails() {
     );
   }
 
-  const isPast = event.status === 'past';
-  const isClosed = event.registration_mode === 'closed' || isPast;
+  const { isCompleted, isRegistrationClosed, badge } = getEventState(event, nowMs);
+  const isClosed = isCompleted || isRegistrationClosed;
 
   const sidebarItems = [
     { id: 'about', label: 'About Event' },
@@ -125,8 +140,8 @@ export default function EventDetails() {
 
           <div>
             {isClosed ? (
-              <span className="px-6 py-2.5 rounded-xl bg-slate-100 text-slate-400 font-bold text-xs cursor-not-allowed">
-                Closed
+              <span className="px-6 py-2.5 rounded-xl bg-slate-100 text-slate-500 font-bold text-xs cursor-not-allowed">
+                {badge.label}
               </span>
             ) : (
               <Link

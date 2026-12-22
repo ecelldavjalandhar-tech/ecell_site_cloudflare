@@ -38,6 +38,7 @@ export function buildCorsHeaders(request, env) {
 export function jsonResponse(request, env, success, message = '', data = null, status = 200) {
   const headers = buildCorsHeaders(request, env);
   headers.set('Content-Type', 'application/json; charset=UTF-8');
+  headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
 
   return new Response(
     JSON.stringify({

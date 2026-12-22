@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   Rocket, Lightbulb, Users, Trophy, ArrowRight, Sparkles, 
@@ -7,26 +7,36 @@ import {
 import { api } from '../services/api';
 import EventCard from '../components/EventCard';
 import GalleryModal from '../components/GalleryModal';
+import { getEventState } from '../utils/eventStatus';
+import { useRealtimeSync, useNowTick } from '../hooks/useRealtimeSync';
 
 export default function Home() {
   const [stats, setStats] = useState([]);
   const [events, setEvents] = useState([]);
   const [gallery, setGallery] = useState([]);
   const [selectedImage, setSelectedImage] = useState(null);
+  const nowMs = useNowTick(15000);
+
+  const loadHomeData = useCallback(async () => {
+    const [statsData, eventsData, galleryData] = await Promise.all([
+      api.getStats(),
+      api.getEvents(),
+      api.getGallery({ featured: true })
+    ]);
+    setStats(Array.isArray(statsData) ? statsData : []);
+    setEvents(Array.isArray(eventsData) ? eventsData : []);
+    setGallery((Array.isArray(galleryData) ? galleryData : []).slice(0, 6));
+  }, []);
 
   useEffect(() => {
-    async function loadHomeData() {
-      const [statsData, eventsData, galleryData] = await Promise.all([
-        api.getStats(),
-        api.getEvents({ status: 'upcoming' }),
-        api.getGallery({ featured: true })
-      ]);
-      setStats(statsData);
-      setEvents(eventsData.slice(0, 3));
-      setGallery(galleryData.slice(0, 6));
-    }
     loadHomeData();
-  }, []);
+  }, [loadHomeData]);
+
+  useRealtimeSync(loadHomeData, { intervalMs: 10000, scopes: ['events', 'gallery', 'stats', 'registrations'] });
+
+  const upcomingHomeEvents = events
+    .filter((ev) => !getEventState(ev, nowMs).isCompleted)
+    .slice(0, 3);
 
   return (
     <div className="min-h-screen bg-white text-slate-900">
@@ -185,8 +195,8 @@ export default function Home() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {events.map((ev) => (
-              <EventCard key={ev.id} event={ev} />
+            {upcomingHomeEvents.map((ev) => (
+              <EventCard key={ev.id} event={ev} nowMs={nowMs} />
             ))}
           </div>
 

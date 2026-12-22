@@ -1,5 +1,5 @@
 import assets from '../../config/assets';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { 
   LayoutDashboard, Calendar, Users, Image as ImageIcon, Trophy, 
@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
+import { splitRegDeadline, combineRegDeadline, getEventState } from '../../utils/eventStatus';
+import { notifyDataChanged, useRealtimeSync, useNowTick } from '../../hooks/useRealtimeSync';
 
 export default function AdminDashboard() {
   const { user, logout } = useAuth();
@@ -54,6 +56,7 @@ export default function AdminDashboard() {
   const [teamSearch, setTeamSearch] = useState('');
   const [teamCategoryFilter, setTeamCategoryFilter] = useState('All');
   const [brokenTeamImages, setBrokenTeamImages] = useState({});
+  const nowMs = useNowTick(15000);
 
   // Event form
   const [eventForm, setEventForm] = useState({
@@ -79,6 +82,9 @@ export default function AdminDashboard() {
     is_paid: 0,
     fee_amount: 0,
     payment_qr_url: '',
+    reg_deadline: '',
+    reg_deadline_date: '',
+    reg_deadline_time: '',
     is_featured: 1
   });
 
@@ -133,12 +139,8 @@ export default function AdminDashboard() {
     tags: ''
   });
 
-  useEffect(() => {
-    loadAllData();
-  }, []);
-
-  const loadAllData = async () => {
-    setLoading(true);
+  const loadAllData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const [
       sumData,
       eventsData,
@@ -150,7 +152,8 @@ export default function AdminDashboard() {
       resData,
       msgData,
       stData,
-      settData
+      settData,
+      paymentData
     ] = await Promise.all([
       api.getDashboardSummary(),
       api.getEvents(),
@@ -162,7 +165,8 @@ export default function AdminDashboard() {
       api.getResources(),
       api.getMessages(),
       api.getStats(),
-      api.getSettings()
+      api.getSettings(),
+      api.getUpiPayments()
     ]);
 
     setSummary(sumData);
@@ -180,10 +184,15 @@ export default function AdminDashboard() {
       ...prev,
       ...(settData?.settings || {})
     }));
-    const paymentData = await api.getUpiPayments();
     setUpiPayments(paymentData.success && Array.isArray(paymentData.data) ? paymentData.data : []);
-    setLoading(false);
-  };
+    if (!silent) setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    loadAllData(false);
+  }, [loadAllData]);
+
+  useRealtimeSync(() => loadAllData(true), { intervalMs: 10000 });
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -229,11 +238,17 @@ export default function AdminDashboard() {
   // Event Actions
   const handleSaveEvent = async (e) => {
     e.preventDefault();
-    const res = await api.saveEvent(eventForm);
+    const { reg_deadline_date, reg_deadline_time, ...rest } = eventForm;
+    const payload = {
+      ...rest,
+      reg_deadline: combineRegDeadline(reg_deadline_date, reg_deadline_time),
+    };
+    const res = await api.saveEvent(payload);
     if (res.success) {
       showToast('Event saved successfully');
       setModalType(null);
-      loadAllData();
+      notifyDataChanged('events');
+      loadAllData(true);
     } else {
       showToast(res.message || 'Failed to save event');
     }
@@ -251,7 +266,8 @@ export default function AdminDashboard() {
       const res = await api.deleteEvent(id);
       if (res.success) {
         showToast(hasCleanupError(res) ? 'Event deleted (Cloudinary cleanup failed)' : 'Event deleted');
-        loadAllData();
+        notifyDataChanged('events');
+        loadAllData(true);
       } else {
         showToast(res.message || 'Failed to delete event');
       }
@@ -262,14 +278,16 @@ export default function AdminDashboard() {
   const handleUpdateRegStatus = async (id, status) => {
     await api.updateRegistrationStatus(id, status);
     showToast(`Status updated to ${status}`);
-    loadAllData();
+    notifyDataChanged('registrations');
+    loadAllData(true);
   };
 
   const handleDeleteReg = async (id) => {
     if (window.confirm('Delete this registration record?')) {
       await api.deleteRegistration(id);
       showToast('Record deleted');
-      loadAllData();
+      notifyDataChanged('registrations');
+      loadAllData(true);
     }
   };
 
@@ -349,7 +367,8 @@ export default function AdminDashboard() {
     if (res.success) {
       showToast(teamForm.id ? 'Team member updated successfully' : 'Team member added successfully');
       setModalType(null);
-      loadAllData();
+      notifyDataChanged('team');
+      loadAllData(true);
     } else {
       showToast(res.message || 'Failed to save member');
     }
@@ -360,7 +379,8 @@ export default function AdminDashboard() {
       const res = await api.deleteTeamMember(id);
       if (res.success) {
         showToast(hasCleanupError(res) ? 'Team member deleted (Cloudinary cleanup failed)' : 'Team member deleted successfully');
-        loadAllData();
+        notifyDataChanged('team');
+        loadAllData(true);
       } else {
         showToast(res.message || 'Failed to delete member');
       }
@@ -409,7 +429,8 @@ export default function AdminDashboard() {
       showToast(res.message || 'Photo added to gallery');
       setModalType(null);
       setGalleryForm({ title: '', category: 'Events', image_url: '', event_name: '', caption: '', is_featured: 1 });
-      loadAllData();
+      notifyDataChanged('gallery');
+      loadAllData(true);
     } else {
       showToast(res.message || 'Failed to save photo');
     }
@@ -420,7 +441,8 @@ export default function AdminDashboard() {
       const res = await api.deleteGalleryItem(id);
       if (res.success) {
         showToast(hasCleanupError(res) ? 'Photo removed (Cloudinary cleanup failed)' : (res.message || 'Photo removed'));
-        loadAllData();
+        notifyDataChanged('gallery');
+        loadAllData(true);
       } else {
         showToast(res.message || 'Failed to delete photo');
       }
@@ -495,7 +517,8 @@ export default function AdminDashboard() {
     if (res.success) {
       showToast(achieveForm.id ? 'Achievement updated successfully' : 'Achievement added successfully');
       setModalType(null);
-      loadAllData();
+      notifyDataChanged('achievements');
+      loadAllData(true);
     } else {
       showToast(res.message || 'Failed to save achievement');
     }
@@ -506,7 +529,8 @@ export default function AdminDashboard() {
       const res = await api.deleteAchievement(id);
       if (res.success) {
         showToast(hasCleanupError(res) ? 'Achievement deleted (Cloudinary cleanup failed)' : 'Achievement record deleted');
-        loadAllData();
+        notifyDataChanged('achievements');
+        loadAllData(true);
       } else {
         showToast(res.message || 'Failed to delete achievement');
       }
@@ -520,7 +544,8 @@ export default function AdminDashboard() {
     if (res.success) {
       showToast(res.message || 'Resource published');
       setModalType(null);
-      loadAllData();
+      notifyDataChanged('resources');
+      loadAllData(true);
     } else {
       showToast(res.message || 'Failed to save resource');
     }
@@ -531,7 +556,8 @@ export default function AdminDashboard() {
       const res = await api.deleteResource(id);
       if (res.success) {
         showToast(hasCleanupError(res) ? 'Resource removed (Cloudinary cleanup failed)' : 'Resource removed');
-        loadAllData();
+        notifyDataChanged('resources');
+        loadAllData(true);
       } else {
         showToast(res.message || 'Failed to delete resource');
       }
@@ -563,11 +589,13 @@ export default function AdminDashboard() {
     ]);
     if (settingsRes.success) {
       showToast(settingsRes.message || 'Settings saved');
+      notifyDataChanged('settings');
     } else {
       showToast(settingsRes.message || 'Failed to save settings');
     }
     if (statsRes.success) {
       showToast(statsRes.message || 'Stats updated');
+      notifyDataChanged('stats');
     } else if (!settingsRes.success) {
       showToast(statsRes.message || 'Failed to update stats');
     }
@@ -761,6 +789,9 @@ export default function AdminDashboard() {
                       is_paid: 0,
                       fee_amount: 0,
                       payment_qr_url: '',
+                      reg_deadline: '',
+                      reg_deadline_date: '',
+                      reg_deadline_time: '',
                       is_featured: 1
                     });
                     setModalType('event');
@@ -1099,6 +1130,9 @@ export default function AdminDashboard() {
                     is_paid: 0,
                     fee_amount: 0,
                     payment_qr_url: '',
+                    reg_deadline: '',
+                    reg_deadline_date: '',
+                    reg_deadline_time: '',
                     is_featured: 1
                   });
                   setModalType('event');
@@ -1156,18 +1190,33 @@ export default function AdminDashboard() {
                         <div className="text-[10px] text-slate-400 capitalize">{ev.registration_mode || 'Internal'}</div>
                       </td>
                       <td className="p-4">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                          ev.status === 'upcoming' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                          ev.status === 'ongoing' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                          'bg-slate-100 text-slate-600'
-                        }`}>
-                          {ev.status}
-                        </span>
+                        {(() => {
+                          const evState = getEventState(ev, nowMs);
+                          const pillClass = evState.badge.variant === 'completed'
+                            ? 'bg-slate-900 text-white'
+                            : evState.badge.variant === 'closed'
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                            : evState.badge.variant === 'live'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+                          return (
+                            <div className="space-y-1">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase inline-block ${pillClass}`}>
+                                {evState.badge.label}
+                              </span>
+                              {ev.reg_deadline && (
+                                <div className="text-[10px] font-mono text-slate-400">
+                                  Closes: {String(ev.reg_deadline).replace('T', ' ').slice(0, 16)}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="p-4 text-right space-x-1.5 whitespace-nowrap">
                         <button
                           onClick={() => {
-                            setEventForm({ ...ev });
+                            setEventForm({ ...ev, ...splitRegDeadline(ev.reg_deadline) });
                             setModalType('event');
                           }}
                           className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
@@ -1834,6 +1883,7 @@ export default function AdminDashboard() {
               <button onClick={async () => {
                 const res = await api.updateSettings({ settings: upiAdmin });
                 showToast(res.success ? 'UPI settings saved' : (res.message || 'Failed to save'));
+                if (res.success) notifyDataChanged('settings');
               }} className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">Save UPI Settings</button>
             </div>
 
@@ -1880,7 +1930,10 @@ export default function AdminDashboard() {
                             const r = await api.updateUpiPaymentStatus({id:p.id,status:'approved'});
                             if (r.success) {
                               showToast(r.data?.email_sent ? `Approved — email sent to ${p.email}` : `Approved — email delivery could not be confirmed for ${p.email}`);
-                              loadAllData();
+                              notifyDataChanged('upi_payments');
+                              notifyDataChanged('registrations');
+                              notifyDataChanged('events');
+                              loadAllData(true);
                             } else {
                               showToast(r.message || 'Failed to approve payment');
                             }
@@ -1889,7 +1942,8 @@ export default function AdminDashboard() {
                             const r = await api.updateUpiPaymentStatus({id:p.id,status:'rejected'});
                             if (r.success) {
                               showToast(r.data?.email_sent ? `Rejected — email sent to ${p.email}` : `Rejected — email delivery could not be confirmed for ${p.email}`);
-                              loadAllData();
+                              notifyDataChanged('upi_payments');
+                              loadAllData(true);
                             } else {
                               showToast(r.message || 'Failed to reject payment');
                             }
@@ -2275,6 +2329,31 @@ export default function AdminDashboard() {
                   </select>
                 </div>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-600 font-bold mb-1 block">Registration Closing Date</label>
+                  <input
+                    type="date"
+                    value={eventForm.reg_deadline_date || ''}
+                    onChange={(e) => setEventForm({ ...eventForm, reg_deadline_date: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-slate-600 font-bold mb-1 block">Registration Closing Time</label>
+                  <input
+                    type="time"
+                    value={eventForm.reg_deadline_time || ''}
+                    onChange={(e) => setEventForm({ ...eventForm, reg_deadline_time: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-mono"
+                  />
+                </div>
+              </div>
+              <p className="text-[10px] text-slate-400 -mt-2">
+                Once this deadline passes (IST), the event automatically switches to Registration Closed. After the event date/time ends, it is tagged Completed.
+              </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Image as ImageIcon, ZoomIn, Sparkles, Filter, Layers } from 'lucide-react';
 import { api } from '../services/api';
-import { defaultGallery } from '../data/defaultData';
 import GalleryModal from '../components/GalleryModal';
+import { useRealtimeSync } from '../hooks/useRealtimeSync';
 
 export default function Gallery() {
   const [images, setImages] = useState([]);
@@ -12,25 +12,18 @@ export default function Gallery() {
 
   const categories = ['All', 'Events', 'Workshops', 'Team', 'Competitions', 'Campus', 'Behind The Scenes'];
 
-  useEffect(() => {
-    fetchGallery();
+  const fetchGallery = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    const data = await api.getGallery({ category: selectedCategory });
+    setImages(Array.isArray(data) ? data : []);
+    if (!silent) setLoading(false);
   }, [selectedCategory]);
 
-  async function fetchGallery() {
-    setLoading(true);
-    const data = await api.getGallery({ category: selectedCategory });
-    if (Array.isArray(data) && data.length > 0) {
-      setImages(data);
-    } else {
-      // Filter from default rich dataset
-      if (selectedCategory === 'All') {
-        setImages(defaultGallery);
-      } else {
-        setImages(defaultGallery.filter(item => item.category === selectedCategory));
-      }
-    }
-    setLoading(false);
-  }
+  useEffect(() => {
+    fetchGallery(false);
+  }, [fetchGallery]);
+
+  useRealtimeSync(() => fetchGallery(true), { intervalMs: 10000, scopes: ['gallery'] });
 
   return (
     <div className="pt-28 pb-20 min-h-screen bg-white text-slate-900">

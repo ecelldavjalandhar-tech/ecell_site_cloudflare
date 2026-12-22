@@ -50,7 +50,7 @@ if (!$pdo) {
 
 try {
     // 1. Verify Event Status
-    $stmt = $pdo->prepare("SELECT id, title, event_date, venue, status, registration_mode, reg_deadline, max_seats, participation_type, team_min_size, team_max_size,
+    $stmt = $pdo->prepare("SELECT id, title, event_date, event_time, venue, status, registration_mode, reg_deadline, max_seats, participation_type, team_min_size, team_max_size,
                            (SELECT COALESCE(SUM(CASE WHEN events.participation_type = 'team' AND r.team_size IS NOT NULL THEN r.team_size ELSE 1 END), 0)
                             FROM event_registrations r WHERE r.event_id = events.id) as current_reg_count
                            FROM events WHERE id = :id LIMIT 1");
@@ -61,12 +61,41 @@ try {
         sendJsonResponse(false, 'The selected event does not exist.', null, 404);
     }
 
-    if ($event['registration_mode'] === 'closed' || $event['status'] === 'past') {
+    $ist = new DateTimeZone('Asia/Kolkata');
+    $nowTs = (new DateTimeImmutable('now', $ist))->getTimestamp();
+    $eventEndTs = null;
+    if (!empty($event['event_date'])) {
+        $endTimeStr = '23:59:59';
+        if (!empty($event['event_time'])) {
+            $parts = preg_split('/\s*(?:-|–|—|\bto\b)\s*/iu', $event['event_time']);
+            $cand = trim($parts[count($parts) - 1] ?? '');
+            if (preg_match('/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/i', $cand, $m)) {
+                $h = intval($m[1]);
+                $min = isset($m[2]) && $m[2] !== '' ? intval($m[2]) : 0;
+                $mer = strtoupper($m[3] ?? '');
+                if ($mer === 'PM' && $h < 12) $h += 12;
+                if ($mer === 'AM' && $h === 12) $h = 0;
+                $endTimeStr = sprintf('%02d:%02d:00', $h, $min);
+            }
+        }
+        $endDt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', substr($event['event_date'], 0, 10) . ' ' . $endTimeStr, $ist);
+        if ($endDt) $eventEndTs = $endDt->getTimestamp();
+    }
+
+    if ($event['status'] === 'past' || $event['status'] === 'cancelled' || ($eventEndTs !== null && $nowTs > $eventEndTs)) {
+        sendJsonResponse(false, 'This event has already ended.', null, 400);
+    }
+
+    if ($event['registration_mode'] === 'closed') {
         sendJsonResponse(false, 'Registrations for this event are currently closed.', null, 400);
     }
 
-    if (!empty($event['reg_deadline']) && strtotime($event['reg_deadline']) < time()) {
-        sendJsonResponse(false, 'The registration deadline for this event has passed.', null, 400);
+    if (!empty($event['reg_deadline'])) {
+        $dlRaw = str_replace('T', ' ', trim($event['reg_deadline']));
+        $dlDt = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', strlen($dlRaw) === 16 ? $dlRaw . ':00' : (strlen($dlRaw) === 10 ? $dlRaw . ' 23:59:59' : substr($dlRaw, 0, 19)), $ist);
+        if ($dlDt && $dlDt->getTimestamp() < $nowTs) {
+            sendJsonResponse(false, 'The registration deadline for this event has passed.', null, 400);
+        }
     }
 
     if ($event['max_seats'] > 0 && $event['current_reg_count'] >= $event['max_seats']) {

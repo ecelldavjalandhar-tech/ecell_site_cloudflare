@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   FileText, Download, ExternalLink, Search, Filter, Sparkles, FolderDown 
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useRealtimeSync } from '../hooks/useRealtimeSync';
 
 export default function Resources() {
   const [resources, setResources] = useState([]);
@@ -20,16 +21,18 @@ export default function Resources() {
     'Leadership'
   ];
 
-  useEffect(() => {
-    fetchResources();
+  const fetchResources = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    const data = await api.getResources({ category: selectedCategory });
+    setResources(Array.isArray(data) ? data : []);
+    if (!silent) setLoading(false);
   }, [selectedCategory]);
 
-  async function fetchResources() {
-    setLoading(true);
-    const data = await api.getResources({ category: selectedCategory });
-    setResources(data);
-    setLoading(false);
-  }
+  useEffect(() => {
+    fetchResources(false);
+  }, [fetchResources]);
+
+  useRealtimeSync(() => fetchResources(true), { intervalMs: 10000, scopes: ['resources'] });
 
   const filteredResources = resources.filter((r) => {
     if (!searchQuery) return true;

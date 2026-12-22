@@ -6,6 +6,7 @@ import { requireAdmin } from '../lib/auth.js';
 import { checkRateLimit } from '../lib/rateLimit.js';
 import { sendMailNotification } from '../lib/mailer.js';
 import { deleteCloudinaryByUrl } from '../lib/cloudinary.js';
+import { parseEventEndMs, parseIstMs } from './events.js';
 
 function randomFiveDigits() {
   const num = Math.floor(100 + Math.random() * 99900);
@@ -54,7 +55,7 @@ export async function handleRegister(request, env) {
 
   try {
     const event = await env.DB.prepare(
-      `SELECT id, title, event_date, venue, status, registration_mode, reg_deadline, max_seats,
+      `SELECT id, title, event_date, event_time, venue, status, registration_mode, reg_deadline, max_seats,
        participation_type, team_min_size, team_max_size,
        (SELECT COALESCE(SUM(CASE WHEN events.participation_type = 'team' AND r.team_size IS NOT NULL THEN r.team_size ELSE 1 END), 0)
         FROM event_registrations r WHERE r.event_id = events.id) AS current_reg_count
@@ -67,13 +68,18 @@ export async function handleRegister(request, env) {
       return jsonResponse(request, env, false, 'The selected event does not exist.', null, 404);
     }
 
-    if (event.registration_mode === 'closed' || event.status === 'past') {
+    const eventEndMs = parseEventEndMs(event.event_date, event.event_time);
+    if (event.status === 'past' || event.status === 'cancelled' || (eventEndMs !== null && Date.now() > eventEndMs)) {
+      return jsonResponse(request, env, false, 'This event has already ended.', null, 400);
+    }
+
+    if (event.registration_mode === 'closed') {
       return jsonResponse(request, env, false, 'Registrations for this event are currently closed.', null, 400);
     }
 
     if (event.reg_deadline) {
-      const deadlineMs = new Date(String(event.reg_deadline).replace(' ', 'T')).getTime();
-      if (!Number.isNaN(deadlineMs) && deadlineMs < Date.now()) {
+      const deadlineMs = parseIstMs(String(event.reg_deadline));
+      if (deadlineMs !== null && deadlineMs < Date.now()) {
         return jsonResponse(
           request,
           env,
@@ -572,12 +578,21 @@ export async function handleUpiPayments(request, env) {
 
     try {
       const event = await env.DB.prepare(
-        'SELECT id, title, is_paid, fee_amount FROM events WHERE id = ? AND is_paid = 1 LIMIT 1'
+        'SELECT id, title, event_date, event_time, status, registration_mode, reg_deadline, is_paid, fee_amount FROM events WHERE id = ? AND is_paid = 1 LIMIT 1'
       )
         .bind(eventId)
         .first();
       if (!event) {
         return jsonResponse(request, env, false, 'Paid event not found.', null, 404);
+      }
+
+      const eventEndMs = parseEventEndMs(event.event_date, event.event_time);
+      if (event.status === 'past' || event.status === 'cancelled' || (eventEndMs !== null && Date.now() > eventEndMs)) {
+        return jsonResponse(request, env, false, 'This event has already ended.', null, 400);
+      }
+      const deadlineMs = parseIstMs(event.reg_deadline);
+      if (event.registration_mode === 'closed' || (deadlineMs !== null && Date.now() > deadlineMs)) {
+        return jsonResponse(request, env, false, 'Registrations for this event are closed.', null, 400);
       }
 
       const dup = await env.DB.prepare(
