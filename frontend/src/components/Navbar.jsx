@@ -23,12 +23,9 @@ export default function Navbar() {
   const navLinks = [
     { name: 'Home', path: '/' },
     { name: 'Events', path: '/events' },
-    { name: 'Live Events', path: '/live-events' },
-    { name: 'DAV Summit', path: '/dav-summit' },
     { name: 'Achievements', path: '/achievements' },
     { name: 'Resources', path: '/resources' },
     { name: 'Team', path: '/team' },
-    { name: 'Gallery', path: '/gallery' },
     { name: 'About', path: '/about' },
     { name: 'Contact', path: '/contact' },
   ];
