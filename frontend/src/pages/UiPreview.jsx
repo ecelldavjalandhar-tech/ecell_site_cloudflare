@@ -103,9 +103,9 @@ export default function UiPreview() {
           {[
             ['Home', '/'],
             ['About', '/about'],
-            ['Programs', '/events'],
-            ['Impact', '/achievements'],
-            ['People', '/team'],
+            ['Events', '/events'],
+            ['Achievements', '/achievements'],
+            ['Team', '/team'],
           ].map(([label, path]) => {
             const isActive = path === '/'
               ? pathname === '/'
@@ -177,9 +177,9 @@ export default function UiPreview() {
           >
             {[
               ['About', '/about'],
-              ['Programs', '/events'],
-              ['Impact', '/achievements'],
-              ['People', '/team'],
+              ['Events', '/events'],
+              ['Achievements', '/achievements'],
+              ['Team', '/team'],
             ].map(([label, path]) => (
               <Link
                 key={path}
