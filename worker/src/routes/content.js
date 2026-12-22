@@ -350,6 +350,9 @@ export async function handleAchievements(request, env) {
 
     try {
       if (id > 0) {
+        if (isFeatured) {
+          await env.DB.prepare('UPDATE achievements SET is_featured = 0 WHERE id != ?').bind(id).run();
+        }
         const prev = await env.DB.prepare('SELECT image_url FROM achievements WHERE id = ? LIMIT 1')
           .bind(id)
           .first();
@@ -371,6 +374,9 @@ export async function handleAchievements(request, env) {
         return jsonResponse(request, env, true, 'Achievement updated successfully', respData);
       }
 
+      if (isFeatured) {
+        await env.DB.prepare('UPDATE achievements SET is_featured = 0').run();
+      }
       const res = await env.DB.prepare(
         `INSERT INTO achievements (title, description, achievement_date, category, image_url, proof_link, is_featured, display_order)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`

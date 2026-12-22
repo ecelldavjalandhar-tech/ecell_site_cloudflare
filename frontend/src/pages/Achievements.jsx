@@ -78,6 +78,10 @@ export default function Achievements() {
   useRealtimeSync(() => loadAchievements(true), { intervalMs: 10000, scopes: ['achievements'] });
 
   const displayList = achievements;
+  const pinnedAchievement = displayList.find((item) => Boolean(Number(item.is_featured))) || null;
+  const otherAchievements = pinnedAchievement
+    ? displayList.filter((item) => item.id !== pinnedAchievement.id)
+    : displayList;
 
   return (
     <div className="pt-28 pb-20 min-h-screen bg-white text-slate-900">
@@ -96,81 +100,110 @@ export default function Achievements() {
           </p>
         </div>
 
-        {/* Featured Hero Card - Clean White Card with High Contrast & Stat Badges */}
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 lg:p-10 shadow-sm hover:shadow-md transition-shadow">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            
-            {/* Left Image */}
-            <div className="lg:col-span-5 rounded-2xl overflow-hidden shadow-md bg-slate-100 relative group h-64 sm:h-72">
-              <img
-                src="https://res.cloudinary.com/oxkdvezt/image/upload/f_auto,q_auto,w_1000/v1797613515/ecell/seed/photo-1511578314322-379afb476865.jpg"
-                alt="National Entrepreneurship Challenge Victory"
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent" />
-              <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between text-white text-xs">
-                <span className="font-bold flex items-center gap-1.5 bg-slate-900/80 backdrop-blur-md px-3 py-1 rounded-full">
-                  <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                  National Stage Honor
-                </span>
-                <span className="font-semibold text-slate-200">IIT Bombay Hub</span>
-              </div>
-            </div>
-
-            {/* Right Details */}
-            <div className="lg:col-span-7 space-y-5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="px-3.5 py-1.5 rounded-full text-xs font-black bg-blue-600 text-white uppercase tracking-wider shadow-sm flex items-center gap-1.5">
-                  <Star className="w-3.5 h-3.5 fill-white" />
-                  <span>AIR 118 • National Level</span>
-                </span>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
-                  NEC 2025 Edition
-                </span>
+        {/* Pinned / Featured Achievement Hero Card */}
+        {pinnedAchievement && (
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 lg:p-10 shadow-sm hover:shadow-md transition-shadow">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+              
+              {/* Left Image */}
+              <div className="lg:col-span-5 rounded-2xl overflow-hidden shadow-md bg-slate-100 relative group h-64 sm:h-72 flex items-center justify-center">
+                {pinnedAchievement.image_url ? (
+                  <img
+                    src={pinnedAchievement.image_url}
+                    alt={pinnedAchievement.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                ) : (
+                  <Trophy className="w-16 h-16 text-amber-400" />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent" />
+                <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between text-white text-xs">
+                  <span className="font-bold flex items-center gap-1.5 bg-slate-900/80 backdrop-blur-md px-3 py-1 rounded-full">
+                    <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                    {pinnedAchievement.category || 'Milestone'}
+                  </span>
+                  {pinnedAchievement.achievement_date && (
+                    <span className="font-semibold text-slate-200">{pinnedAchievement.achievement_date}</span>
+                  )}
+                </div>
               </div>
 
-              <h2 className="font-display font-black text-2xl sm:text-3xl text-slate-900 leading-tight">
-                NATIONAL ENTREPRENEURSHIP CHALLENGE 2025
-              </h2>
-
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                E-Cell DAV College Jalandhar secured <strong>All India Rank 118</strong> at the prestigious National Entrepreneurship Challenge, organized in partnership with nationwide IIT incubation cells. Recognized for launching high-impact venture incubations, structured ideathons, and startup mentorship drives across Punjab.
-              </p>
-
-              {/* Key Highlights Metrics */}
-              <div className="grid grid-cols-3 gap-3 pt-2">
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-                  <div className="font-display font-black text-lg sm:text-xl text-blue-600">AIR 118</div>
-                  <div className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase mt-0.5">Rank in India</div>
+              {/* Right Details */}
+              <div className="lg:col-span-7 space-y-5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="px-3.5 py-1.5 rounded-full text-xs font-black bg-blue-600 text-white uppercase tracking-wider shadow-sm flex items-center gap-1.5">
+                    <Star className="w-3.5 h-3.5 fill-white" />
+                    <span>Pinned Achievement</span>
+                  </span>
+                  {pinnedAchievement.achievement_date && (
+                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
+                      {pinnedAchievement.achievement_date}
+                    </span>
+                  )}
                 </div>
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-                  <div className="font-display font-black text-lg sm:text-xl text-slate-900">Top 10%</div>
-                  <div className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase mt-0.5">1,200+ Teams</div>
-                </div>
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-                  <div className="font-display font-black text-lg sm:text-xl text-emerald-600">500+</div>
-                  <div className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase mt-0.5">Minds Mentored</div>
+
+                <h2 className="font-display font-black text-2xl sm:text-3xl text-slate-900 leading-tight">
+                  {pinnedAchievement.title}
+                </h2>
+
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                  {pinnedAchievement.description}
+                </p>
+
+                <div className="pt-2 flex flex-wrap items-center gap-4 text-xs">
+                  {pinnedAchievement.category && (
+                    <span className="px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold uppercase text-[11px]">
+                      {pinnedAchievement.category}
+                    </span>
+                  )}
+                  {pinnedAchievement.proof_link ? (
+                    <a
+                      href={pinnedAchievement.proof_link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1 hover:underline"
+                    >
+                      <span>View Press / Proof</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5 text-blue-500" />
+                      <span>Verified Milestone</span>
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* Section Title */}
-        <div className="pt-4 flex items-center justify-between">
-          <div>
-            <h3 className="font-display font-bold text-xl sm:text-2xl text-slate-900">
-              More Milestone Recognitions
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Competitive podiums, institutional grants, and student venture laurels.
-            </p>
+        {otherAchievements.length > 0 && (
+          <div className="pt-4 flex items-center justify-between">
+            <div>
+              <h3 className="font-display font-bold text-xl sm:text-2xl text-slate-900">
+                {pinnedAchievement ? 'More Milestone Recognitions' : 'Milestone Recognitions'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Competitive podiums, institutional grants, and student venture laurels.
+              </p>
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Empty State */}
+        {!loading && displayList.length === 0 && (
+          <div className="text-center py-16 rounded-3xl border border-slate-200 bg-slate-50/50 space-y-2">
+            <Trophy className="w-10 h-10 text-amber-400 mx-auto" />
+            <h3 className="font-display font-bold text-lg text-slate-900">No Achievements Yet</h3>
+            <p className="text-xs text-slate-500">Milestones added from the admin panel will appear here automatically.</p>
+          </div>
+        )}
 
         {/* Achievements Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {displayList.map((item) => (
+          {otherAchievements.map((item) => (
             <div
               key={item.id}
               className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col justify-between hover:border-blue-300 hover:shadow-lg transition-all group"

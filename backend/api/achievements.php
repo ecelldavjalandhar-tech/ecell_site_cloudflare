@@ -43,6 +43,10 @@ if ($method === 'POST' || $method === 'PUT') {
 
     try {
         if ($id > 0) {
+            if ($is_featured) {
+                $unpin = $pdo->prepare("UPDATE achievements SET is_featured = 0 WHERE id != :id");
+                $unpin->execute([':id' => $id]);
+            }
             $prevStmt = $pdo->prepare("SELECT image_url FROM achievements WHERE id = :id LIMIT 1");
             $prevStmt->execute([':id' => $id]);
             $prev = $prevStmt->fetch() ?: [];
@@ -70,6 +74,9 @@ if ($method === 'POST' || $method === 'PUT') {
             if ($cleanup) $respData['cloudinary_cleanup'] = $cleanup;
             sendJsonResponse(true, 'Achievement updated successfully', $respData);
         } else {
+            if ($is_featured) {
+                $pdo->exec("UPDATE achievements SET is_featured = 0");
+            }
             $stmt = $pdo->prepare("INSERT INTO achievements (title, description, achievement_date, category, image_url, proof_link, is_featured, display_order) VALUES (:title, :description, :achievement_date, :category, :image_url, :proof_link, :is_featured, :display_order)");
             $stmt->execute([
                 ':title' => $title,

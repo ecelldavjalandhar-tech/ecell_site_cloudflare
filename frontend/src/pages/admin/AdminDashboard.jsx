@@ -1335,7 +1335,7 @@ export default function AdminDashboard() {
                     category: 'Competition',
                     image_url: 'https://res.cloudinary.com/oxkdvezt/image/upload/f_auto,q_auto,w_1000/v1797613515/ecell/seed/photo-1511578314322-379afb476865.jpg',
                     proof_link: '',
-                    is_featured: 1,
+                    is_featured: 0,
                     display_order: achievements.length + 1
                   });
                   setModalType('achievement');
@@ -1381,7 +1381,14 @@ export default function AdminDashboard() {
                         </div>
                       </td>
                       <td className="p-4 max-w-sm">
-                        <div className="font-bold text-slate-900 leading-snug">{item.title}</div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <div className="font-bold text-slate-900 leading-snug">{item.title}</div>
+                          {Boolean(Number(item.is_featured)) && (
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-blue-600 text-white">
+                              Pinned
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{item.description}</div>
                       </td>
                       <td className="p-4">
@@ -2598,6 +2605,22 @@ export default function AdminDashboard() {
                   onChange={(e) => setAchieveForm({ ...achieveForm, description: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200"
                 />
+              </div>
+
+              {/* Pin Achievement Checkbox */}
+              <div className="p-3 bg-blue-50/70 border border-blue-200/70 rounded-xl flex items-center justify-between">
+                <div>
+                  <span className="font-bold text-slate-800 block text-xs">Pin Achievement</span>
+                  <span className="text-[10px] text-slate-500">Feature this achievement in the top pinned spotlight on the Achievements page</span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(Number(achieveForm.is_featured))}
+                    onChange={(e) => setAchieveForm({ ...achieveForm, is_featured: e.target.checked ? 1 : 0 })}
+                    className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
+                  />
+                </label>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
