@@ -115,6 +115,30 @@ export default function AdminDashboard() {
   });
 
   // Achievement form
+  const emptyKeyPoints = () => [
+    { value: '', label: '' },
+    { value: '', label: '' },
+    { value: '', label: '' },
+  ];
+
+  const normalizeAchieveKeyPoints = (raw) => {
+    let list = [];
+    if (Array.isArray(raw)) {
+      list = raw;
+    } else if (typeof raw === 'string' && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = [];
+      }
+    }
+    return [0, 1, 2].map((i) => ({
+      value: String(list[i]?.value ?? ''),
+      label: String(list[i]?.label ?? ''),
+    }));
+  };
+
   const [achieveForm, setAchieveForm] = useState({
     id: null,
     title: '',
@@ -123,7 +147,8 @@ export default function AdminDashboard() {
     category: 'Competition',
     image_url: '',
     proof_link: '',
-    is_featured: 1,
+    key_points: emptyKeyPoints(),
+    is_featured: 0,
     display_order: 1
   });
 
@@ -513,7 +538,10 @@ export default function AdminDashboard() {
 
   const handleSaveAchievement = async (e) => {
     e.preventDefault();
-    const res = await api.saveAchievement(achieveForm);
+    const cleanedKeyPoints = (achieveForm.key_points || [])
+      .map((kp) => ({ value: String(kp?.value || '').trim(), label: String(kp?.label || '').trim() }))
+      .filter((kp) => kp.value || kp.label);
+    const res = await api.saveAchievement({ ...achieveForm, key_points: cleanedKeyPoints });
     if (res.success) {
       showToast(achieveForm.id ? 'Achievement updated successfully' : 'Achievement added successfully');
       setModalType(null);
@@ -1341,6 +1369,7 @@ export default function AdminDashboard() {
                     category: 'Competition',
                     image_url: 'https://res.cloudinary.com/oxkdvezt/image/upload/f_auto,q_auto,w_1000/v1797613515/ecell/seed/photo-1511578314322-379afb476865.jpg',
                     proof_link: '',
+                    key_points: emptyKeyPoints(),
                     is_featured: 0,
                     display_order: achievements.length + 1
                   });
@@ -1431,7 +1460,8 @@ export default function AdminDashboard() {
                               category: item.category || 'Competition',
                               image_url: item.image_url || '',
                               proof_link: item.proof_link || '',
-                              is_featured: item.is_featured !== undefined ? item.is_featured : 1,
+                              key_points: normalizeAchieveKeyPoints(item.key_points),
+                              is_featured: item.is_featured !== undefined ? item.is_featured : 0,
                               display_order: item.display_order || 1
                             });
                             setModalType('achievement');
@@ -2611,6 +2641,42 @@ export default function AdminDashboard() {
                   onChange={(e) => setAchieveForm({ ...achieveForm, description: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200"
                 />
+              </div>
+
+              {/* Optional Key Points / Highlight Metrics */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div>
+                  <span className="font-bold text-slate-800 block text-xs">Key Points / Highlights (Optional)</span>
+                  <span className="text-[10px] text-slate-500">Add up to 3 short stat highlights shown on the pinned spotlight card (e.g. Value: "AIR 118", Label: "Rank in India").</span>
+                </div>
+                <div className="space-y-2">
+                  {(achieveForm.key_points || emptyKeyPoints()).map((kp, idx) => (
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder={`Point ${idx + 1} Value (e.g. ${['AIR 118', 'Top 10%', '500+'][idx] || 'Highlight'})`}
+                        value={kp.value}
+                        onChange={(e) => {
+                          const updated = [...(achieveForm.key_points || emptyKeyPoints())];
+                          updated[idx] = { ...updated[idx], value: e.target.value };
+                          setAchieveForm({ ...achieveForm, key_points: updated });
+                        }}
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 font-semibold text-slate-900"
+                      />
+                      <input
+                        type="text"
+                        placeholder={`Point ${idx + 1} Label (e.g. ${['Rank in India', '1,200+ Teams', 'Minds Mentored'][idx] || 'Details'})`}
+                        value={kp.label}
+                        onChange={(e) => {
+                          const updated = [...(achieveForm.key_points || emptyKeyPoints())];
+                          updated[idx] = { ...updated[idx], label: e.target.value };
+                          setAchieveForm({ ...achieveForm, key_points: updated });
+                        }}
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700"
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
 
               {/* Pin Achievement Checkbox */}

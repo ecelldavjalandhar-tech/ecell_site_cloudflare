@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS achievements (
     category TEXT DEFAULT 'Competition',
     image_url TEXT DEFAULT NULL,
     proof_link TEXT DEFAULT NULL,
+    key_points TEXT DEFAULT NULL,
     is_featured INTEGER DEFAULT 0,
     display_order INTEGER DEFAULT 0,
     created_at TEXT DEFAULT (datetime('now')),

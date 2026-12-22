@@ -157,6 +157,7 @@ CREATE TABLE IF NOT EXISTS `achievements` (
     `category` VARCHAR(100) DEFAULT 'Competition',
     `image_url` VARCHAR(500) DEFAULT NULL,
     `proof_link` VARCHAR(500) DEFAULT NULL,
+    `key_points` TEXT DEFAULT NULL,
     `is_featured` TINYINT(1) DEFAULT 0,
     `display_order` INT DEFAULT 0,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

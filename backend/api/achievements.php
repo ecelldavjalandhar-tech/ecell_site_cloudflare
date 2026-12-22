@@ -13,7 +13,12 @@ if ($method === 'GET') {
     if (!$pdo) sendJsonResponse(true, 'Achievements fetched (simulated)', []);
     try {
         $stmt = $pdo->query("SELECT * FROM achievements ORDER BY display_order ASC, id DESC");
-        sendJsonResponse(true, 'Achievements retrieved', $stmt->fetchAll());
+        $rows = $stmt->fetchAll();
+        foreach ($rows as &$r) {
+            $decoded = json_decode($r['key_points'] ?? '[]', true);
+            $r['key_points'] = is_array($decoded) ? $decoded : [];
+        }
+        sendJsonResponse(true, 'Achievements retrieved', $rows);
     } catch (PDOException $e) {
         sendJsonResponse(false, 'Database error: ' . $e->getMessage(), null, 500);
     }
@@ -32,6 +37,20 @@ if ($method === 'POST' || $method === 'PUT') {
     $proof_link = trim($input['proof_link'] ?? '');
     $is_featured = !empty($input['is_featured']) ? 1 : 0;
     $display_order = intval($input['display_order'] ?? 0);
+    $key_points = null;
+    if (isset($input['key_points']) && is_array($input['key_points'])) {
+        $cleaned = [];
+        foreach ($input['key_points'] as $kp) {
+            $val = trim((string)($kp['value'] ?? ''));
+            $lbl = trim((string)($kp['label'] ?? ''));
+            if ($val !== '' || $lbl !== '') {
+                $cleaned[] = ['value' => $val, 'label' => $lbl];
+            }
+        }
+        $key_points = !empty($cleaned) ? json_encode($cleaned) : null;
+    } elseif (isset($input['key_points']) && is_string($input['key_points']) && trim($input['key_points']) !== '') {
+        $key_points = trim($input['key_points']);
+    }
 
     if (empty($title) || empty($description)) {
         sendJsonResponse(false, 'Title and description are required', null, 400);
@@ -51,7 +70,7 @@ if ($method === 'POST' || $method === 'PUT') {
             $prevStmt->execute([':id' => $id]);
             $prev = $prevStmt->fetch() ?: [];
 
-            $stmt = $pdo->prepare("UPDATE achievements SET title = :title, description = :description, achievement_date = :achievement_date, category = :category, image_url = :image_url, proof_link = :proof_link, is_featured = :is_featured, display_order = :display_order WHERE id = :id");
+            $stmt = $pdo->prepare("UPDATE achievements SET title = :title, description = :description, achievement_date = :achievement_date, category = :category, image_url = :image_url, proof_link = :proof_link, key_points = :key_points, is_featured = :is_featured, display_order = :display_order WHERE id = :id");
             $stmt->execute([
                 ':id' => $id,
                 ':title' => $title,
@@ -60,6 +79,7 @@ if ($method === 'POST' || $method === 'PUT') {
                 ':category' => $category,
                 ':image_url' => $image_url,
                 ':proof_link' => $proof_link,
+                ':key_points' => $key_points,
                 ':is_featured' => $is_featured,
                 ':display_order' => $display_order
             ]);
@@ -77,7 +97,7 @@ if ($method === 'POST' || $method === 'PUT') {
             if ($is_featured) {
                 $pdo->exec("UPDATE achievements SET is_featured = 0");
             }
-            $stmt = $pdo->prepare("INSERT INTO achievements (title, description, achievement_date, category, image_url, proof_link, is_featured, display_order) VALUES (:title, :description, :achievement_date, :category, :image_url, :proof_link, :is_featured, :display_order)");
+            $stmt = $pdo->prepare("INSERT INTO achievements (title, description, achievement_date, category, image_url, proof_link, key_points, is_featured, display_order) VALUES (:title, :description, :achievement_date, :category, :image_url, :proof_link, :key_points, :is_featured, :display_order)");
             $stmt->execute([
                 ':title' => $title,
                 ':description' => $description,
@@ -85,6 +105,7 @@ if ($method === 'POST' || $method === 'PUT') {
                 ':category' => $category,
                 ':image_url' => $image_url,
                 ':proof_link' => $proof_link,
+                ':key_points' => $key_points,
                 ':is_featured' => $is_featured,
                 ':display_order' => $display_order
             ]);

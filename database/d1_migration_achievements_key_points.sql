@@ -1,0 +1,1 @@
+ALTER TABLE achievements ADD COLUMN key_points TEXT DEFAULT NULL;

@@ -77,8 +77,29 @@ export default function Achievements() {
 
   useRealtimeSync(() => loadAchievements(true), { intervalMs: 10000, scopes: ['achievements'] });
 
+  const parseKeyPoints = (raw) => {
+    let list = [];
+    if (Array.isArray(raw)) {
+      list = raw;
+    } else if (typeof raw === 'string' && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = [];
+      }
+    }
+    return list
+      .map((kp) => ({
+        value: String(kp?.value ?? '').trim(),
+        label: String(kp?.label ?? '').trim(),
+      }))
+      .filter((kp) => kp.value || kp.label);
+  };
+
   const displayList = achievements;
   const pinnedAchievement = displayList.find((item) => Boolean(Number(item.is_featured))) || null;
+  const pinnedKeyPoints = pinnedAchievement ? parseKeyPoints(pinnedAchievement.key_points) : [];
   const otherAchievements = pinnedAchievement
     ? displayList.filter((item) => item.id !== pinnedAchievement.id)
     : displayList;
@@ -149,6 +170,27 @@ export default function Achievements() {
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
                   {pinnedAchievement.description}
                 </p>
+
+                {pinnedKeyPoints.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                    {pinnedKeyPoints.slice(0, 3).map((kp, idx) => (
+                      <div key={idx} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
+                        {kp.value && (
+                          <div className={`font-display font-black text-lg sm:text-xl ${
+                            idx === 0 ? 'text-blue-600' : idx === 2 ? 'text-emerald-600' : 'text-slate-900'
+                          }`}>
+                            {kp.value}
+                          </div>
+                        )}
+                        {kp.label && (
+                          <div className="text-[10px] sm:text-xs font-bold text-slate-500 uppercase mt-0.5">
+                            {kp.label}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="pt-2 flex flex-wrap items-center gap-4 text-xs">
                   {pinnedAchievement.category && (
@@ -255,6 +297,25 @@ export default function Achievements() {
                   <p className="text-xs text-slate-500 leading-relaxed">
                     {item.description}
                   </p>
+
+                  {(() => {
+                    const cardPoints = parseKeyPoints(item.key_points);
+                    if (cardPoints.length === 0) return null;
+                    return (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {cardPoints.slice(0, 3).map((kp, idx) => (
+                          <span
+                            key={idx}
+                            className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700"
+                          >
+                            {kp.value && <strong className="text-slate-900">{kp.value}</strong>}
+                            {kp.value && kp.label ? ' ' : ''}
+                            {kp.label}
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">

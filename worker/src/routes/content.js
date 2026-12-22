@@ -322,7 +322,19 @@ export async function handleAchievements(request, env) {
       const { results } = await env.DB.prepare(
         'SELECT * FROM achievements ORDER BY display_order ASC, id DESC'
       ).all();
-      return jsonResponse(request, env, true, 'Achievements retrieved', results || []);
+      const formatted = (results || []).map((row) => {
+        let keyPoints = [];
+        if (row.key_points) {
+          try {
+            const parsed = JSON.parse(row.key_points);
+            if (Array.isArray(parsed)) keyPoints = parsed;
+          } catch {
+            keyPoints = [];
+          }
+        }
+        return { ...row, key_points: keyPoints };
+      });
+      return jsonResponse(request, env, true, 'Achievements retrieved', formatted);
     } catch (err) {
       return jsonResponse(request, env, false, `Database error: ${err.message}`, null, 500);
     }
@@ -347,6 +359,18 @@ export async function handleAchievements(request, env) {
     const proofLink = String(input.proof_link || '').trim();
     const isFeatured = input.is_featured ? 1 : 0;
     const displayOrder = Number.parseInt(input.display_order ?? 0, 10) || 0;
+    let keyPointsJson = null;
+    if (Array.isArray(input.key_points)) {
+      const cleaned = input.key_points
+        .map((kp) => ({
+          value: String(kp?.value ?? '').trim(),
+          label: String(kp?.label ?? '').trim(),
+        }))
+        .filter((kp) => kp.value || kp.label);
+      keyPointsJson = cleaned.length ? JSON.stringify(cleaned) : null;
+    } else if (typeof input.key_points === 'string' && input.key_points.trim()) {
+      keyPointsJson = input.key_points.trim();
+    }
 
     try {
       if (id > 0) {
@@ -358,10 +382,10 @@ export async function handleAchievements(request, env) {
           .first();
         await env.DB.prepare(
           `UPDATE achievements
-           SET title = ?, description = ?, achievement_date = ?, category = ?, image_url = ?, proof_link = ?, is_featured = ?, display_order = ?, updated_at = datetime('now')
+           SET title = ?, description = ?, achievement_date = ?, category = ?, image_url = ?, proof_link = ?, key_points = ?, is_featured = ?, display_order = ?, updated_at = datetime('now')
            WHERE id = ?`
         )
-          .bind(title, description, achievementDate, category, imageUrl, proofLink, isFeatured, displayOrder, id)
+          .bind(title, description, achievementDate, category, imageUrl, proofLink, keyPointsJson, isFeatured, displayOrder, id)
           .run();
 
         let cleanup = null;
@@ -378,10 +402,10 @@ export async function handleAchievements(request, env) {
         await env.DB.prepare('UPDATE achievements SET is_featured = 0').run();
       }
       const res = await env.DB.prepare(
-        `INSERT INTO achievements (title, description, achievement_date, category, image_url, proof_link, is_featured, display_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO achievements (title, description, achievement_date, category, image_url, proof_link, key_points, is_featured, display_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-        .bind(title, description, achievementDate, category, imageUrl, proofLink, isFeatured, displayOrder)
+        .bind(title, description, achievementDate, category, imageUrl, proofLink, keyPointsJson, isFeatured, displayOrder)
         .run();
       return jsonResponse(request, env, true, 'Achievement created successfully', {
         id: res.meta?.last_row_id,
