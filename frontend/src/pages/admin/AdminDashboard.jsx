@@ -698,7 +698,13 @@ export default function AdminDashboard() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200 mb-8">
           <div>
             <h1 className="font-display font-black text-2xl sm:text-3xl text-slate-900 uppercase">
-              GOOD MORNING, ADMIN
+              {(() => {
+                const hour = new Date(nowMs).getHours();
+                if (hour >= 5 && hour < 12) return 'GOOD MORNING, ADMIN';
+                if (hour >= 12 && hour < 17) return 'GOOD AFTERNOON, ADMIN';
+                if (hour >= 17 && hour < 21) return 'GOOD EVENING, ADMIN';
+                return 'GOOD NIGHT, ADMIN';
+              })()}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               Welcome back to E-Cell DAV College platform control center.
